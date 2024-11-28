@@ -1,49 +1,44 @@
 {
   "expo": {
-    "name": "Quickmeds",
-    "slug": "Quickmeds",
+    "name": "QuickMeds",
+    "slug": "QuickMeds",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/icon.png",
     "scheme": "myapp",
-    "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "ios": {
-      "supportsTablet": true
-    },
-    "android": {
-      "googleServicesFile": "./google-services.json",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      },
-      "package": "com.jinay08.Quickmeds"
-    },
-    "web": {
-      "bundler": "metro",
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
-    },
     "plugins": [
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
       "expo-router",
-      [
-        "@react-native-firebase/app",
-        {}
-      ],
-      [
-        "@react-native-firebase/auth",
-        {}
-      ],
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
       ]
     ],
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff",
+        "googleServicesFile": "./google-services.json",
+        "package": "com.example.QuickMeds"
+      },
+      "package": "com.jinay_08.QuickMeds"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/favicon.png"
+    },
     "experiments": {
       "typedRoutes": true
     },
@@ -52,7 +47,7 @@
         "origin": false
       },
       "eas": {
-        "projectId": "626e31f1-d39a-46d2-8500-eb124cf3bb4c"
+        "projectId": "dd54ffc5-344e-47b4-9c58-b8a40357f59b"
       }
     }
   }

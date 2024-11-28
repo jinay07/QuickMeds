@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:891553448642:android:b7a5464a729962a146315b",
+        "mobilesdk_app_id": "1:891553448642:android:a6649c411ebc324146315b",
         "android_client_info": {
-          "package_name": "com.jinay08.Quickmeds"
+          "package_name": "com.example.QuickMeds"
         }
       },
       "oauth_client": [],

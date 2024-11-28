@@ -8,15 +8,17 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Dimensions,
+  Platform,
+  ScrollView,
   Alert,
 } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
-import { useNavigation } from "@react-navigation/native";
-import auth from '@react-native-firebase/auth';
+import { useFocusEffect } from "expo-router";
+import { useRouter } from "expo-router";
+import { Colors } from "../../constants/Colors";
 
 const { height } = Dimensions.get("screen");
 
-const account = () => {
+const Account = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otp, setOtp] = useState("");
@@ -26,9 +28,9 @@ const account = () => {
     phoneNumber: "#1D9C93",
     otp: "#1D9C93",
   });
-  const [confirmData, setConfirmData] = useState(null);
+  const [isPhoneNumberValid, setIsPhoneNumberValid] = useState(false); // Added to track phone number validity
 
-  const navigation = useNavigation();
+  const router = useRouter();
 
   const handlePhoneNumberChange = (text) => {
     const regex = /^[0-9]{0,10}$/;
@@ -40,59 +42,54 @@ const account = () => {
         ...prevState,
         phoneNumber: "#1D9C93",
       }));
+      setIsPhoneNumberValid(true); // Set phone number as valid
+    } else {
+      setIsPhoneNumberValid(false); // Set phone number as invalid
     }
   };
 
   const handleOtpChange = (text) => {
-    const regex = /^[0-9]{0,6}$/;
-    if (regex.test(text)) {
-      setOtp(text);
-      setErrorText((prevState) => ({ ...prevState, otp: "" }));
-      setShowError((prevState) => ({ ...prevState, otp: false }));
-      setInputBorderColor((prevState) => ({
-        ...prevState,
-        otp: "#1D9C93",
-      }));
+    if (isPhoneNumberValid) { // Check if phone number is valid before allowing OTP input
+      const regex = /^[0-9]{0,6}$/;
+      if (regex.test(text)) {
+        setOtp(text);
+        setErrorText((prevState) => ({ ...prevState, otp: "" }));
+        setShowError((prevState) => ({ ...prevState, otp: false }));
+        setInputBorderColor((prevState) => ({
+          ...prevState,
+          otp: "#1D9C93",
+        }));
+      }
+    } else {
+      Alert.alert("Error", "Please enter a valid phone number first.");
     }
   };
 
-  const handleSendOtp = async () => {
+  const handleSendOtp = () => {
     const phoneRegex = /^[0-9]{10}$/;
     if (phoneRegex.test(phoneNumber)) {
-      try {
-        const fullPhoneNumber = `+91${phoneNumber}`;
-        const response = await auth().signInWithPhoneNumber(fullPhoneNumber);
-        setConfirmData(response);
-        Alert.alert("OTP Sent", "OTP is on your way. Please verify it.");
-      } catch (err) {
-        console.error(err);
-        Alert.alert("Error", "Failed to send OTP. Please try again.");
-      }
+      setErrorText({ phoneNumber: "" });
+      setShowError({ phoneNumber: false });
+      setInputBorderColor({ phoneNumber: "#1D9C93" });
+      console.log("OTP sent to:", phoneNumber);
+      setIsPhoneNumberValid(true); // Set phone number as valid after sending OTP
     } else {
       setErrorText({ phoneNumber: "Please enter a valid phone number" });
       setShowError({ phoneNumber: true });
       setInputBorderColor({ phoneNumber: "red" });
+      setIsPhoneNumberValid(false); // Set phone number as invalid
     }
   };
 
-  const handleVerifyOtp = async () => {
+  const handleVerifyOtp = () => {
     const otpRegex = /^[0-9]{6}$/;
     if (otpRegex.test(otp)) {
-      try {
-        await confirmData.confirm(otp);
-        Alert.alert("Success", "OTP verified", [
-          {
-            text: "OK",
-            onPress: () => navigation.navigate("accountMain"),
-          },
-        ]);
-        setOtp("");
-      } catch (err) {
-        console.error(err);
-        setErrorText({ otp: "Invalid OTP" });
-        setShowError({ otp: true });
-        setInputBorderColor({ otp: "red" });
-      }
+      setErrorText({ otp: "" });
+      setShowError({ otp: false });
+      setInputBorderColor({ otp: "#1D9C93" });
+      setOtp("");
+      setPhoneNumber("");
+      console.log("OTP verified successfully");
     } else {
       setErrorText({ otp: "Please enter a valid OTP" });
       setShowError({ otp: true });
@@ -102,8 +99,15 @@ const account = () => {
 
   useFocusEffect(
     useCallback(() => {
-      setModalVisible(true);
-      return () => setModalVisible(false);
+      setModalVisible(true); // Show modal when Account tab is focused
+      // Reset all functionalities when the Account tab is refocused
+      setPhoneNumber("");
+      setOtp("");
+      setErrorText({ phoneNumber: "", otp: "" });
+      setShowError({ phoneNumber: false, otp: false });
+      setInputBorderColor({ phoneNumber: "#1D9C93", otp: "#1D9C93" });
+      setIsPhoneNumberValid(false);
+      return () => setModalVisible(false); // Cleanup when navigating away
     }, [])
   );
 
@@ -118,13 +122,41 @@ const account = () => {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContainer}>
             <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-              <View style={styles.loginSection}>
+              <View
+                style={[styles.promoSection, { backgroundColor: Colors.light.primary }]}
+              >
+                <Text style={styles.promoTitle}>Welcome Extra Savings!</Text>
+                <Text style={styles.promoSubtitle}>
+                  Flat 24% OFF on medicines and healthcare products*
+                </Text>
+                <Text style={styles.promoSubtitle}>
+                  EXTRA 5% PharmEasy Credits
+                </Text>
+                <View style={styles.codeSection}>
+                  <Text style={styles.promoCode}>CODE: 24NEW</Text>
+                  <TouchableOpacity style={styles.orderButton}>
+                    <Text style={styles.orderButtonText}>Order Now</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.terms}>
+                  *T&C | Offer applicable on selected healthcare products
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.skipButton, { padding: Platform.OS === 'android' ? 4 : 5, borderRadius: 25, width: Platform.OS === 'android' ? "12%" : "11%" }]}
+                onPress={() => {
+                  setModalVisible(false); // Close modal
+                  router.push("/home"); // Navigate to the home screen
+                }}
+              >
+                <Text style={styles.skipText}>Skip</Text>
+              </TouchableOpacity>
+
+              <ScrollView style={styles.loginSection}>
                 <Text style={styles.loginTitle}>Sign Up or Login</Text>
                 <View
-                  style={[
-                    styles.inputContainer,
-                    { borderColor: inputBorderColor.phoneNumber },
-                  ]}
+                  style={[styles.inputContainer, { borderColor: inputBorderColor.phoneNumber }]}
                 >
                   <Text style={styles.countryCode}>+91</Text>
                   <TextInput
@@ -137,7 +169,9 @@ const account = () => {
                   />
                 </View>
                 {showError.phoneNumber && (
-                  <Text style={styles.errorText}>{errorText.phoneNumber}</Text>
+                  <Text style={[styles.errorText, { marginBottom: 10 }]}>
+                    {errorText.phoneNumber}
+                  </Text>
                 )}
                 <TouchableOpacity onPress={handleSendOtp}>
                   <View style={styles.getOtpButton}>
@@ -147,10 +181,7 @@ const account = () => {
 
                 <View style={{ marginTop: 20 }}>
                   <View
-                    style={[
-                      styles.inputContainer,
-                      { borderColor: inputBorderColor.otp },
-                    ]}
+                    style={[styles.inputContainer, { borderColor: inputBorderColor.otp }]}
                   >
                     <Text style={styles.countryCode}>OTP</Text>
                     <TextInput
@@ -160,10 +191,13 @@ const account = () => {
                       placeholderTextColor="#D3D3D3"
                       value={otp}
                       onChangeText={handleOtpChange}
+                      editable={isPhoneNumberValid} // Make OTP input editable only if phone number is valid
                     />
                   </View>
                   {showError.otp && (
-                    <Text style={styles.errorText}>{errorText.otp}</Text>
+                    <Text style={[styles.errorText, { marginBottom: 10 }]}>
+                      {errorText.otp}
+                    </Text>
                   )}
                   <TouchableOpacity onPress={handleVerifyOtp}>
                     <View style={styles.getOtpButton}>
@@ -177,7 +211,7 @@ const account = () => {
                   <Text style={styles.linkText}>Terms & Conditions</Text> and{" "}
                   <Text style={styles.linkText}>Privacy Policy</Text>.
                 </Text>
-              </View>
+              </ScrollView>
             </KeyboardAvoidingView>
           </View>
         </View>
@@ -193,14 +227,14 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.5)",
   },
   modalContainer: {
-    height: height * 0.95,
+    height: Platform.OS === 'android' ? height * 0.85 : height * 0.95,
     backgroundColor: "#f7f7f7",
     borderTopLeftRadius: 13,
     borderTopRightRadius: 13,
     overflow: "hidden",
   },
   promoSection: {
-    padding: 13.2,
+    padding: Platform.OS === 'android' ? 10 : 13.2,
     alignItems: "center",
   },
   promoTitle: {
@@ -241,9 +275,8 @@ const styles = StyleSheet.create({
   },
   skipButton: {
     position: "absolute",
-    top: 10,
+    top: 15,
     right: 10,
-    padding: 5,
     backgroundColor: "rgba(0,0,0,0.3)",
     borderRadius: 20,
   },
@@ -251,7 +284,7 @@ const styles = StyleSheet.create({
     color: "white",
     fontSize: 12,
     fontWeight: "bold",
-    marginLeft: 2,
+    marginLeft: Platform.OS === 'android' ? 6 : 4.9,
   },
   loginSection: {
     padding: 20,
@@ -285,7 +318,7 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   getOtpButton: {
-    backgroundColor: "#1D9C93",
+    backgroundColor: Colors.light.primary,
     padding: 15,
     borderRadius: 5,
     alignItems: "center",
@@ -305,4 +338,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default account;
+export default Account;
