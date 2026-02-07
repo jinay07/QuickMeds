@@ -11,6 +11,12 @@
       "@react-native-firebase/auth",
       "expo-router",
       [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow QuickMeds to access your location to show nearby pharmacies and estimated delivery times."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
@@ -23,7 +29,8 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.jinay_08.QuickMeds"
     },
     "android": {
       "adaptiveIcon": {

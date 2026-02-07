@@ -1,13 +1,154 @@
-import { View, Text } from 'react-native'
-import React from 'react'
+import { StyleSheet, StatusBar, FlatList, View, Text, Image, TouchableOpacity, TextInput, Button, Alert, ScrollView } from 'react-native'
+import React, { useEffect, useState } from 'react'
+import BannerSlider from '../../components/BannerSlider';
+import Header from '../../components/Header';
+import { categories } from "../../assets/data/categories"
+import ShopByCat from '../../components/ShopByCat';
+import { Colors } from '../../constants/Colors';
+import ProductBlock from '../../components/ProductBlock'
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../../config/FirebaseConfig';
+import { useAuth } from '../../contexts/AuthContext';
+import { ProductListSkeleton } from '../../components/Skeletons';
 
-export default function home() {
+export default function Home() {
+  const { currentUser, userData } = useAuth();
+
+  //load featured products
+  const [itemList, setitemList] = useState([]);
+  const [itemList2, setitemList2] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getItems();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const getItems = async () => {
+    try {
+      setLoading(true);
+      setitemList([]);
+      setitemList2([]);
+
+      const snapshot = await getDocs(collection(db, 'products', 'categories', 'Sports Nutrition'));
+      snapshot.forEach((doc) => {
+        setitemList(itemList => [...itemList, { id: doc.id, category: 'Sports Nutrition', ...doc.data() }]);
+      });
+
+      const snapshot2 = await getDocs(collection(db, 'products', 'categories', 'Homeopathy Care'));
+      snapshot2.forEach((doc) => {
+        setitemList2(itemList2 => [...itemList2, { id: doc.id, category: 'Homeopathy Care', ...doc.data() }]);
+      });
+    } catch (error) {
+      console.error("Error fetching items:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <View style={{ justifyContent: 'center' , 
-      alignItems: 'center',
-      flex: 1,
-    }}>
-      <Text style={{ fontFamily: "sora" }}>Home</Text>
-    </View>
+    <ScrollView style={{ backgroundColor: Colors.light.grey }}>
+      <View style={styles.container}>
+
+        {/*Header*/}
+        <Header />
+        {/*Slider*/}
+        <BannerSlider />
+
+        {/*Shop By Category*/}
+        <View style={shopByCatstyles.container}>
+          <Text style={shopByCatstyles.headtxt}>Shop by Category</Text>
+          <FlatList
+            data={categories}
+            keyExtractor={(item) => item.id.toString()}
+            showsHorizontalScrollIndicator={false}
+            scrollEnabled={false}
+            numColumns={4}
+            renderItem={({ item }) => <ShopByCat categories={item} />}
+            contentContainerStyle={{ gap: 10, padding: 5 }}
+          />
+        </View>
+
+        {/*Recently Viewed*/}
+        <View style={featured.container}>
+          <Text style={featured.headtxt}>Homeopathy Care</Text>
+          {loading ? (
+            <ProductListSkeleton count={3} />
+          ) : (
+            <FlatList
+              data={itemList2}
+              keyExtractor={(item) => `homeopathy-${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              horizontal
+              renderItem={({ item }) => <ProductBlock products={item} />}
+              contentContainerStyle={{ gap: 15, padding: 10 }}
+            />
+          )}
+        </View>
+
+        {/* Featured */}
+        <View style={featured.container}>
+          <Text style={featured.headtxt}>Sports Nutrition</Text>
+          {loading ? (
+            <ProductListSkeleton count={3} />
+          ) : (
+            <FlatList
+              data={itemList}
+              keyExtractor={(item) => `sports-${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              horizontal
+              renderItem={({ item }) => <ProductBlock products={item} />}
+              contentContainerStyle={{ gap: 15, padding: 10 }}
+            />
+          )}
+        </View>
+
+        {/* User Information */}
+        {currentUser && (
+          <View style={{ padding: 10, backgroundColor: '#f0f9f6', borderRadius: 8, margin: 20, marginLeft: 18 }}>
+            <Text style={{ fontWeight: 'bold' }}>Welcome, {userData?.name || currentUser.email.split('@')[0]}</Text>
+            <Text>You are logged in as: {currentUser.email}</Text>
+          </View>
+        )}
+
+      </View>
+    </ScrollView>
   )
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: 'white'
+  }
+});
+
+const shopByCatstyles = StyleSheet.create({
+  container: {
+    paddingHorizontal: 10,
+    backgroundColor: 'white'
+  },
+  headtxt: {
+    paddingHorizontal: 10,
+    paddingTop: 15,
+    paddingBottom: 10,
+    fontSize: 18,
+    fontFamily: 'sora_sbold',
+    color: "#1c1c1c"
+  }
+});
+
+const featured = StyleSheet.create({
+  container: {
+    paddingHorizontal: 10,
+    backgroundColor: 'white'
+  },
+  headtxt: {
+    paddingHorizontal: 10,
+    paddingTop: 15,
+    paddingBottom: 10,
+    fontSize: 18,
+    fontFamily: 'sora_sbold',
+    color: "#1c1c1c"
+  }
+});

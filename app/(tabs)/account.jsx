@@ -1,341 +1,297 @@
-import React, { useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
-  Modal,
   TouchableOpacity,
-  TextInput,
   StyleSheet,
-  KeyboardAvoidingView,
   Dimensions,
   Platform,
+  SafeAreaView,
   ScrollView,
-  Alert,
+  Alert
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import FontAwesome from "@expo/vector-icons/FontAwesome";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useRouter } from "expo-router";
-import { Colors } from "../../constants/Colors";
+import { collection, getDocs, doc, getDoc } from "firebase/firestore";
+import { db } from "@/config/FirebaseConfig";
+import { useAuth } from "../../contexts/AuthContext";
 
-const { height } = Dimensions.get("screen");
+const { width } = Dimensions.get("window");
+const isIOS = Platform.OS === "ios";
 
-const Account = () => {
-  const [modalVisible, setModalVisible] = useState(false);
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [otp, setOtp] = useState("");
-  const [errorText, setErrorText] = useState({ phoneNumber: "", otp: "" });
-  const [showError, setShowError] = useState({ phoneNumber: false, otp: false });
-  const [inputBorderColor, setInputBorderColor] = useState({
-    phoneNumber: "#1D9C93",
-    otp: "#1D9C93",
-  });
-  const [isPhoneNumberValid, setIsPhoneNumberValid] = useState(false); // Added to track phone number validity
+// Scale factors based on screen size
+const scale = width / 375; // Using iPhone 8 as base width
+const normalize = (size) => Math.round(scale * size);
 
+export default function ProfileMain() {
   const router = useRouter();
+  const [mobile, setMobile] = useState('');
+  const { currentUser, signOutUser } = useAuth();
+  const [name, setName] = useState('');
 
-  const handlePhoneNumberChange = (text) => {
-    const regex = /^[0-9]{0,10}$/;
-    if (regex.test(text)) {
-      setPhoneNumber(text);
-      setErrorText((prevState) => ({ ...prevState, phoneNumber: "" }));
-      setShowError((prevState) => ({ ...prevState, phoneNumber: false }));
-      setInputBorderColor((prevState) => ({
-        ...prevState,
-        phoneNumber: "#1D9C93",
-      }));
-      setIsPhoneNumberValid(true); // Set phone number as valid
-    } else {
-      setIsPhoneNumberValid(false); // Set phone number as invalid
-    }
-  };
+  useEffect(() => {
+    const fetchUserData = async () => {
+      if (currentUser) {
+        const docRef = doc(db, "Users", currentUser.uid);
+        const docSnap = await getDoc(docRef);
 
-  const handleOtpChange = (text) => {
-    if (isPhoneNumberValid) { // Check if phone number is valid before allowing OTP input
-      const regex = /^[0-9]{0,6}$/;
-      if (regex.test(text)) {
-        setOtp(text);
-        setErrorText((prevState) => ({ ...prevState, otp: "" }));
-        setShowError((prevState) => ({ ...prevState, otp: false }));
-        setInputBorderColor((prevState) => ({
-          ...prevState,
-          otp: "#1D9C93",
-        }));
+        if (docSnap.exists()) {
+          const userData = docSnap.data();
+          setMobile(userData.mobile || '');
+          setName(userData.name || 'User');
+        } else {
+          console.log("No such document!");
+        }
+      } else {
+        // Fallback for demo purposes
+        const docRef = doc(db, "Users", "1");
+        const docSnap = await getDoc(docRef);
+
+        if (docSnap.exists()) {
+          setMobile(docSnap.data().mobile || '');
+        }
       }
-    } else {
-      Alert.alert("Error", "Please enter a valid phone number first.");
-    }
-  };
+    };
 
-  const handleSendOtp = () => {
-    const phoneRegex = /^[0-9]{10}$/;
-    if (phoneRegex.test(phoneNumber)) {
-      setErrorText({ phoneNumber: "" });
-      setShowError({ phoneNumber: false });
-      setInputBorderColor({ phoneNumber: "#1D9C93" });
-      console.log("OTP sent to:", phoneNumber);
-      setIsPhoneNumberValid(true); // Set phone number as valid after sending OTP
-    } else {
-      setErrorText({ phoneNumber: "Please enter a valid phone number" });
-      setShowError({ phoneNumber: true });
-      setInputBorderColor({ phoneNumber: "red" });
-      setIsPhoneNumberValid(false); // Set phone number as invalid
-    }
-  };
+    fetchUserData();
+  }, [currentUser]);
 
-  const handleVerifyOtp = () => {
-    const otpRegex = /^[0-9]{6}$/;
-    if (otpRegex.test(otp)) {
-      setErrorText({ otp: "" });
-      setShowError({ otp: false });
-      setInputBorderColor({ otp: "#1D9C93" });
-      setOtp("");
-      setPhoneNumber("");
-      console.log("OTP verified successfully");
-    } else {
-      setErrorText({ otp: "Please enter a valid OTP" });
-      setShowError({ otp: true });
-      setInputBorderColor({ otp: "red" });
-    }
+  const handleLogout = () => {
+    Alert.alert(
+      "Logout",
+      "Are you sure you want to logout?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel"
+        },
+        {
+          text: "Logout",
+          onPress: async () => {
+            const success = await signOutUser();
+            if (success) {
+              router.replace('/auth/login');
+            }
+          }
+        }
+      ]
+    );
   };
-
-  useFocusEffect(
-    useCallback(() => {
-      setModalVisible(true); // Show modal when Account tab is focused
-      // Reset all functionalities when the Account tab is refocused
-      setPhoneNumber("");
-      setOtp("");
-      setErrorText({ phoneNumber: "", otp: "" });
-      setShowError({ phoneNumber: false, otp: false });
-      setInputBorderColor({ phoneNumber: "#1D9C93", otp: "#1D9C93" });
-      setIsPhoneNumberValid(false);
-      return () => setModalVisible(false); // Cleanup when navigating away
-    }, [])
-  );
 
   return (
-    <View style={{ flex: 1 }}>
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={modalVisible}
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalContainer}>
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-              <View
-                style={[styles.promoSection, { backgroundColor: Colors.light.primary }]}
-              >
-                <Text style={styles.promoTitle}>Welcome Extra Savings!</Text>
-                <Text style={styles.promoSubtitle}>
-                  Flat 24% OFF on medicines and healthcare products*
-                </Text>
-                <Text style={styles.promoSubtitle}>
-                  EXTRA 5% PharmEasy Credits
-                </Text>
-                <View style={styles.codeSection}>
-                  <Text style={styles.promoCode}>CODE: 24NEW</Text>
-                  <TouchableOpacity style={styles.orderButton}>
-                    <Text style={styles.orderButtonText}>Order Now</Text>
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.terms}>
-                  *T&C | Offer applicable on selected healthcare products
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                style={[styles.skipButton, { padding: Platform.OS === 'android' ? 4 : 5, borderRadius: 25, width: Platform.OS === 'android' ? "12%" : "11%" }]}
-                onPress={() => {
-                  setModalVisible(false); // Close modal
-                  router.push("/home"); // Navigate to the home screen
-                }}
-              >
-                <Text style={styles.skipText}>Skip</Text>
-              </TouchableOpacity>
-
-              <ScrollView style={styles.loginSection}>
-                <Text style={styles.loginTitle}>Sign Up or Login</Text>
-                <View
-                  style={[styles.inputContainer, { borderColor: inputBorderColor.phoneNumber }]}
-                >
-                  <Text style={styles.countryCode}>+91</Text>
-                  <TextInput
-                    placeholder="Enter your phone number"
-                    keyboardType="phone-pad"
-                    style={styles.phoneInput}
-                    placeholderTextColor="#D3D3D3"
-                    value={phoneNumber}
-                    onChangeText={handlePhoneNumberChange}
-                  />
-                </View>
-                {showError.phoneNumber && (
-                  <Text style={[styles.errorText, { marginBottom: 10 }]}>
-                    {errorText.phoneNumber}
-                  </Text>
-                )}
-                <TouchableOpacity onPress={handleSendOtp}>
-                  <View style={styles.getOtpButton}>
-                    <Text style={styles.sendOtpText}>Get OTP</Text>
-                  </View>
-                </TouchableOpacity>
-
-                <View style={{ marginTop: 20 }}>
-                  <View
-                    style={[styles.inputContainer, { borderColor: inputBorderColor.otp }]}
-                  >
-                    <Text style={styles.countryCode}>OTP</Text>
-                    <TextInput
-                      placeholder="Verify OTP"
-                      keyboardType="phone-pad"
-                      style={styles.phoneInput}
-                      placeholderTextColor="#D3D3D3"
-                      value={otp}
-                      onChangeText={handleOtpChange}
-                      editable={isPhoneNumberValid} // Make OTP input editable only if phone number is valid
-                    />
-                  </View>
-                  {showError.otp && (
-                    <Text style={[styles.errorText, { marginBottom: 10 }]}>
-                      {errorText.otp}
-                    </Text>
-                  )}
-                  <TouchableOpacity onPress={handleVerifyOtp}>
-                    <View style={styles.getOtpButton}>
-                      <Text style={styles.sendOtpText}>Verify OTP</Text>
-                    </View>
-                  </TouchableOpacity>
-                </View>
-
-                <Text style={{ marginTop: 15 }}>
-                  By continuing, you agree to the{" "}
-                  <Text style={styles.linkText}>Terms & Conditions</Text> and{" "}
-                  <Text style={styles.linkText}>Privacy Policy</Text>.
-                </Text>
-              </ScrollView>
-            </KeyboardAvoidingView>
+    <SafeAreaView style={[styles.safeArea, Platform.OS === 'android' && { paddingTop: normalize(20) }]}>
+      {/* Name Field Section */}
+      <View style={[styles.header, Platform.OS === 'android' && styles.androidHeader]}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", width: "100%" }}>
+          <View>
+            <Text style={styles.headerName}>{name || 'Name Field'}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View style={{ width: normalize(7), height: normalize(7), borderRadius: normalize(5), backgroundColor: "#2fd0a4", marginRight: normalize(8), marginTop: normalize(5) }}></View>
+              <Text style={styles.headerMobile}>{mobile}</Text>
+            </View>
           </View>
+          <TouchableOpacity onPress={() => router.navigate("/profile_screens/Edit")}>
+            <Text style={styles.headerEdit}>Edit</Text>
+          </TouchableOpacity>
         </View>
-      </Modal>
-    </View>
+      </View>
+
+      {/* Options List */}
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingTop: 0 }, // Removed extra space above orders
+        ]}
+      >
+        <Option
+          icon={<MaterialIcons name="shopping-bag" size={normalize(27)} color="#2fd0a4" />}
+          text="Orders"
+          onPress={() => router.navigate("/profile_screens/Orders")}
+        />
+        <Option
+          icon={<MaterialIcons name="bookmark" size={normalize(28)} color="#2fd0a4" />}
+          text="Saved for Later"
+          onPress={() => router.navigate("/profile_screens/SavedForLater")}
+        />
+        <Option
+          icon={<FontAwesome name="file-text" size={normalize(24)} color="#2fd0a4" />}
+          text="Prescriptions"
+          onPress={() => router.navigate("/profile_screens/Prescriptions")}
+        />
+        <Option
+          icon={<MaterialIcons name="notifications" size={normalize(29)} color="#2fd0a4" />}
+          text="Notifications"
+          onPress={() => router.navigate("/profile_screens/Notifications")}
+        />
+        <Option
+          icon={<MaterialCommunityIcons name="wallet" size={normalize(27)} color="#2fd0a4" />}
+          text="Wallet"
+          onPress={() => router.navigate("/profile_screens/Wallet")}
+        />
+        <Option
+          icon={<MaterialIcons name="headset-mic" size={normalize(26)} color="#2fd0a4" />}
+          text="Need Help"
+          onPress={() => router.navigate("/profile_screens/NeedHelp")}
+        />
+        <Option
+          icon={<FontAwesome name="map-marker" size={normalize(29)} color="#2fd0a4" />}
+          text="Manage Address"
+          onPress={() => router.navigate("/profile_screens/ManageAddress")}
+        />
+        <Option
+          icon={<MaterialIcons name="account-balance" size={normalize(27)} color="#2fd0a4" />}
+          text="Set Refund Preferences"
+          onPress={() => router.navigate("/profile_screens/SetRefund")}
+        />
+        <Option
+          icon={<FontAwesome name="gift" size={normalize(27)} color="#2fd0a4" />}
+          text="Refer and Earn"
+          onPress={() => router.navigate("/profile_screens/ReferAndEarn")}
+        />
+        <Option
+          icon={<FontAwesome name="file-text-o" size={normalize(24)} color="#2fd0a4" />}
+          text="Legal"
+          onPress={() => router.navigate("/profile_screens/Legal")}
+        />
+        <Option
+          icon={
+            <View style={{ flexDirection: "row" }}>
+              <MaterialIcons name="person" size={normalize(29)} color="#2fd0a4" />
+              <MaterialIcons
+                name="close"
+                size={normalize(20)}
+                color="#fc7f7b"
+                style={{ position: "absolute", right: -4, bottom: -4 }}
+              />
+            </View>
+          }
+          text="Delete Profile"
+          showArrow={false}
+        />
+
+        {/* Log Out Row */}
+        <View style={styles.logoutRow}>
+          <TouchableOpacity onPress={handleLogout}>
+            <Text style={styles.logoutText}>Log Out</Text>
+          </TouchableOpacity>
+          <Text style={styles.versionText}>v 1.00.0</Text>
+        </View>
+        <View style={styles.extraSpace} />
+      </ScrollView>
+    </SafeAreaView>
   );
-};
+}
+
+function Option({ icon, text, showArrow = true, onPress }) {
+  return (
+    <TouchableOpacity
+      style={[styles.option, { paddingVertical: normalize(18) }]}
+      activeOpacity={0.7}
+      onPress={onPress}
+    >
+      <View style={styles.optionContent}>
+        <View style={styles.iconContainer}>{icon}</View>
+        <Text style={styles.optionText}>{text}</Text>
+      </View>
+      {showArrow && (
+        <MaterialIcons name="keyboard-arrow-right" size={normalize(24)} color="#646b70" />
+      )}
+    </TouchableOpacity>
+  );
+}
 
 const styles = StyleSheet.create({
-  modalBackdrop: {
+  safeArea: {
     flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "#fff"
   },
-  modalContainer: {
-    height: Platform.OS === 'android' ? height * 0.85 : height * 0.95,
-    backgroundColor: "#f7f7f7",
-    borderTopLeftRadius: 13,
-    borderTopRightRadius: 13,
-    overflow: "hidden",
+  container: {
+    backgroundColor: "#fff",
+    flexGrow: 1
   },
-  promoSection: {
-    padding: Platform.OS === 'android' ? 10 : 13.2,
-    alignItems: "center",
+  header: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    paddingHorizontal: normalize(20),
+    paddingVertical: normalize(15),
+    borderBottomWidth: 1,
+    borderBottomColor: "#eee",
+    backgroundColor: "#fff"
   },
-  promoTitle: {
-    fontSize: 20,
-    color: "white",
-    fontWeight: "bold",
+  androidHeader: {
+    paddingTop: normalize(25),
+    marginTop: normalize(10)
   },
-  promoSubtitle: {
-    fontSize: 16,
-    color: "white",
-    marginTop: 5,
-    textAlign: "center",
+  headerName: {
+    fontSize: normalize(18),
+    fontWeight: Platform.OS === 'android' ? '500' : '600',
+    color: "#333"
   },
-  codeSection: {
+  headerMobile: {
+    fontSize: normalize(16),
+    color: "#333",
+    fontWeight: Platform.OS === 'android' ? '400' : 'normal',
+    marginTop: normalize(5)
+  },
+  headerEdit: {
+    fontSize: normalize(16),
+    color: "#646b70",
+    fontWeight: Platform.OS === 'android' ? '400' : 'normal',
+    marginTop: normalize(10),
+    alignSelf: 'center'
+  },
+  option: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 20,
+    justifyContent: "space-between",
+    paddingVertical: normalize(15),
+    paddingHorizontal: normalize(20),
+    borderBottomWidth: 1,
+    borderBottomColor: "#eee",
+    backgroundColor: "#ffffff",
+    minHeight: normalize(60)
   },
-  promoCode: {
-    fontSize: 16,
-    color: "white",
-    fontWeight: "bold",
-    marginRight: 10,
-  },
-  orderButton: {
-    backgroundColor: "white",
-    padding: 10,
-    borderRadius: 5,
-  },
-  orderButtonText: {
-    color: "#0eb18f",
-    fontWeight: "bold",
-  },
-  terms: {
-    color: "white",
-    fontSize: 12,
-    marginTop: 10,
-  },
-  skipButton: {
-    position: "absolute",
-    top: 15,
-    right: 10,
-    backgroundColor: "rgba(0,0,0,0.3)",
-    borderRadius: 20,
-  },
-  skipText: {
-    color: "white",
-    fontSize: 12,
-    fontWeight: "bold",
-    marginLeft: Platform.OS === 'android' ? 6 : 4.9,
-  },
-  loginSection: {
-    padding: 20,
-  },
-  loginTitle: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginBottom: 20,
-  },
-  inputContainer: {
+  optionContent: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderRadius: 5,
-    marginBottom: 20,
-    paddingHorizontal: 10,
-    backgroundColor: "#f9f9f9",
+    flex: 1
   },
-  countryCode: {
-    fontSize: 16,
-    marginRight: 10,
-    color: "#687076",
-    fontWeight: "bold",
-  },
-  phoneInput: {
-    flex: 1,
-    fontSize: 16,
-    padding: 10,
-    height: 50,
-    color: "#687076",
-    fontWeight: "bold",
-  },
-  getOtpButton: {
-    backgroundColor: Colors.light.primary,
-    padding: 15,
-    borderRadius: 5,
+  iconContainer: {
+    width: normalize(32),
     alignItems: "center",
+    justifyContent: "center"
   },
-  sendOtpText: {
-    color: "white",
-    fontSize: 16,
-    fontWeight: "bold",
+  optionText: {
+    fontSize: normalize(16),
+    color: "#646b70",
+    fontWeight: Platform.OS === 'android' ? '400' : 'normal',
+    marginLeft: normalize(12),
+    flex: 1
   },
-  linkText: {
-    color: "#1D9C93",
+  logoutRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: normalize(20),
+    paddingHorizontal: normalize(20),
+    marginTop: "auto",
+    backgroundColor: "#FAFAFA"
   },
-  errorText: {
-    color: "red",
-    fontSize: 12,
-    marginTop: -10,
+  logoutText: {
+    color: "#b4b4b4",
+    fontSize: normalize(16),
+    fontWeight: Platform.OS === 'android' ? '500' : '600'
   },
+  versionText: {
+    color: "#b4b4b4",
+    fontSize: normalize(12),
+    fontWeight: Platform.OS === 'android' ? '500' : '600',
+    flexShrink: 0,
+    minWidth: normalize(60)
+  },
+  extraSpace: {
+    height: normalize(10)
+  }
 });
-
-export default Account;

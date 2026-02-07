@@ -12,7 +12,12 @@
           "package_name": "com.example.QuickMeds"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDIvtpo9u1385BXtFRPlqYFp1qx1wi-6j8"
@@ -20,7 +25,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "891553448642-f3qkurfjpkgjbm3tsu3tk9pf37vhspf2.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.jinay_08.QuickMeds"
+              }
+            }
+          ]
         }
       }
     }
