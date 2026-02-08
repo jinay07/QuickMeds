@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "myapp",
+    "scheme": "QuickMeds",
     "plugins": [
       "@react-native-firebase/app",
       "@react-native-firebase/auth",
@@ -30,16 +30,19 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.jinay_08.QuickMeds"
+      "bundleIdentifier": "com.example.QuickMeds"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff",
-        "googleServicesFile": "./google-services.json",
-        "package": "com.example.QuickMeds"
+        "googleServicesFile": "./google-services.json"
       },
-      "package": "com.jinay_08.QuickMeds"
+      "package": "com.example.QuickMeds",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -54,8 +57,9 @@
         "origin": false
       },
       "eas": {
-        "projectId": "dd54ffc5-344e-47b4-9c58-b8a40357f59b"
+        "projectId": "91b6b066-c269-4c03-b8cb-11b0ac2af5bf"
       }
-    }
+    },
+    "owner": "jinay08"
   }
 }

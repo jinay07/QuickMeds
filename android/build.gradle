@@ -20,5 +20,16 @@ allprojects {
   }
 }
 
+subprojects {
+    afterEvaluate { project ->
+        if (project.extensions.findByName('android') != null) {
+            project.android {
+                compileSdk 34
+                buildToolsVersion "34.0.0"
+            }
+        }
+    }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"

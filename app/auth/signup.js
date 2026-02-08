@@ -17,7 +17,6 @@ import {
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { AntDesign } from '@expo/vector-icons';
 import { Colors } from '../../constants/Colors';
 import * as Google from 'expo-auth-session/providers/google';
 
@@ -46,7 +45,7 @@ export default function Signup() {
 
   const [request, response, promptAsync] = Google.useAuthRequest({
     iosClientId: "891553448642-f3qkurfjpkgjbm3tsu3tk9pf37vhspf2.apps.googleusercontent.com",
-    androidClientId: "YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com",
+    androidClientId: "891553448642-4i1bocovga0svqjfkoi20g66a35353pp.apps.googleusercontent.com",
     webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
   });
 
@@ -75,11 +74,12 @@ export default function Signup() {
 
   // Name validation
   const validateName = (name) => {
-    if (!name || name.trim().length === 0) {
+    const trimmedName = name ? name.trim() : '';
+    if (!trimmedName || trimmedName.length === 0) {
       setNameError('Name is required');
       return false;
     }
-    if (name.trim().length < 2) {
+    if (trimmedName.length < 2) {
       setNameError('Name must be at least 2 characters');
       return false;
     }
@@ -90,11 +90,13 @@ export default function Signup() {
   // Email validation
   const validateEmail = (email) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) {
+    const trimmedEmail = email ? email.trim() : '';
+
+    if (!trimmedEmail) {
       setEmailError('Email is required');
       return false;
     }
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(trimmedEmail)) {
       setEmailError('Please enter a valid email');
       return false;
     }
@@ -189,35 +191,42 @@ export default function Signup() {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+
+      {/* Hero Image with QuickMeds Text - Fixed Background */}
+      <View style={styles.fixedHeroContainer}>
+        <Image
+          source={require('../../assets/login.png')}
+          style={styles.heroImage}
+          resizeMode="cover"
+        />
+        <View style={styles.heroTextContainer}>
+          <Text style={styles.heroText}>QuickMeds</Text>
+        </View>
+      </View>
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
+        style={{ flex: 1 }}
         keyboardVerticalOffset={0}
       >
-        {/* Hero Image with QuickMeds Text - Fixed Background */}
-        <View style={styles.fixedHeroContainer}>
-          <Image
-            source={require('../../assets/login.png')}
-            style={styles.heroImage}
-            resizeMode="cover"
-          />
-          <View style={styles.heroTextContainer}>
-            <Text style={styles.heroText}>QuickMeds</Text>
-          </View>
-        </View>
-
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
+          bounces={false}
         >
           {/* Spacer for Fixed Hero */}
-          <View style={{ height: height * 0.4 }} />
+          <View style={{ height: height * 0.38 }} />
 
           {/* Form Container */}
           <View style={styles.formContainer}>
-            <Text style={styles.title}>Create your account</Text>
+            <View style={styles.titleContainer}>
+              <View style={styles.titleDivider} />
+              <Text style={styles.title}>Create your account</Text>
+              <View style={styles.titleDivider} />
+            </View>
 
             {/* Name Input */}
             <View style={styles.inputGroup}>
@@ -368,7 +377,11 @@ export default function Signup() {
                 onPress={() => promptAsync()}
                 disabled={!request}
               >
-                <AntDesign name="google" size={normalize(24)} color="#DB4437" />
+                <Image
+                  source={{ uri: 'https://developers.google.com/identity/images/g-logo.png' }}
+                  style={{ width: normalize(24), height: normalize(24) }}
+                  resizeMode="contain"
+                />
               </TouchableOpacity>
               <TouchableOpacity style={styles.socialButton}>
                 <MaterialIcons name="apple" size={normalize(24)} color="#000" />
@@ -394,14 +407,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
   },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
     flexGrow: 1,
-  },
-  heroContainer: {
-    //
   },
   fixedHeroContainer: {
     position: 'absolute',
@@ -425,7 +432,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heroText: {
-    fontSize: normalize(32),
+    fontSize: normalize(38),
     fontWeight: 'bold',
     color: '#fff',
     fontFamily: 'sora_sbold',
@@ -434,21 +441,30 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
   formContainer: {
-    flex: 1,
     backgroundColor: '#fff',
     borderTopLeftRadius: normalize(24),
     borderTopRightRadius: normalize(24),
     marginTop: -normalize(24),
     paddingHorizontal: normalize(24),
     paddingTop: normalize(32),
-    paddingBottom: normalize(100),
-    minHeight: height * 0.7,
+    paddingBottom: normalize(20),
+    minHeight: height * 0.68,
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: normalize(24),
+  },
+  titleDivider: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#e0e0e0',
   },
   title: {
     fontSize: normalize(22),
     fontWeight: 'bold',
     color: '#000',
-    marginBottom: normalize(24),
+    marginHorizontal: normalize(16),
     textAlign: 'center',
   },
   inputGroup: {
@@ -499,7 +515,7 @@ const styles = StyleSheet.create({
     borderRadius: normalize(8),
     paddingVertical: normalize(16),
     alignItems: 'center',
-    marginBottom: normalize(20),
+    marginBottom: normalize(12),
   },
   buttonDisabled: {
     opacity: 0.7,
@@ -512,7 +528,7 @@ const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: normalize(24),
+    marginVertical: normalize(16),
   },
   divider: {
     flex: 1,

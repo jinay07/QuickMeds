@@ -14,16 +14,13 @@ import {
   Modal,
   ScrollView,
   Image,
+  Keyboard,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { AntDesign } from '@expo/vector-icons';
 import { Colors } from '../../constants/Colors';
 import * as Google from 'expo-auth-session/providers/google';
-import { setPersistence, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence } from 'firebase/auth';
-import { auth } from '../../config/FirebaseConfig';
-import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
 
 const { width, height } = Dimensions.get('window');
 const scale = width / 375;
@@ -45,11 +42,12 @@ export default function Login() {
 
   const { login, resetPassword, loginWithGoogle } = useAuth();
   const router = useRouter();
+
   const scrollViewRef = useRef(null);
 
   const [request, response, promptAsync] = Google.useAuthRequest({
     iosClientId: "891553448642-f3qkurfjpkgjbm3tsu3tk9pf37vhspf2.apps.googleusercontent.com",
-    androidClientId: "YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com",
+    androidClientId: "891553448642-4i1bocovga0svqjfkoi20g66a35353pp.apps.googleusercontent.com",
     webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
   });
 
@@ -79,11 +77,13 @@ export default function Login() {
   // Email validation
   const validateEmail = (email) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email) {
+    const trimmedEmail = email ? email.trim() : '';
+
+    if (!trimmedEmail) {
       setEmailError('Email is required');
       return false;
     }
-    if (!emailRegex.test(email)) {
+    if (!emailRegex.test(trimmedEmail)) {
       setEmailError('Please enter a valid email');
       return false;
     }
@@ -116,13 +116,6 @@ export default function Login() {
 
     setIsLoading(true);
     try {
-      // Handle Remember Me
-      // Valid values for React Native with standard Firebase SDK are usually 'local' by default.
-      // Explicitly setting persistence might not be needed if 'local' is desired, but to toggle 'none' vs 'local':
-      // Note: React Native Firebase SDK behaves differently than Web SDK.
-      // Assuming Web SDK usage (as per imports):
-      // await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-
       const result = await login(email, password);
 
       if (result.success) {
@@ -189,35 +182,43 @@ export default function Login() {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+
+      {/* Hero Image with QuickMeds Text - Fixed Background */}
+      <View style={styles.fixedHeroContainer}>
+        <Image
+          source={require('../../assets/login.png')}
+          style={styles.heroImage}
+          resizeMode="cover"
+        />
+        <View style={styles.heroTextContainer}>
+          <Text style={styles.heroText}>QuickMeds</Text>
+        </View>
+      </View>
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
+        style={{ flex: 1 }}
         keyboardVerticalOffset={0}
       >
-        {/* Hero Image with QuickMeds Text - Fixed Background */}
-        <View style={styles.fixedHeroContainer}>
-          <Image
-            source={require('../../assets/login.png')}
-            style={styles.heroImage}
-            resizeMode="cover"
-          />
-          <View style={styles.heroTextContainer}>
-            <Text style={styles.heroText}>QuickMeds</Text>
-          </View>
-        </View>
-
         <ScrollView
           ref={scrollViewRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
+          bounces={false}
+          scrollEnabled={false}
         >
           {/* Spacer for Fixed Hero */}
-          <View style={{ height: height * 0.4 }} />
+          <View style={{ height: height * 0.38 }} />
 
           {/* Form Container */}
           <View style={styles.formContainer}>
-            <Text style={styles.title}>Log in or sign up</Text>
+            <View style={styles.titleContainer}>
+              <View style={styles.titleDivider} />
+              <Text style={styles.title}>Log in or sign up</Text>
+              <View style={styles.titleDivider} />
+            </View>
 
             {/* Email Input */}
             <View style={styles.inputGroup}>
@@ -325,7 +326,11 @@ export default function Login() {
                 onPress={() => promptAsync()}
                 disabled={!request}
               >
-                <AntDesign name="google" size={normalize(24)} color="#DB4437" />
+                <Image
+                  source={{ uri: 'https://developers.google.com/identity/images/g-logo.png' }}
+                  style={{ width: normalize(24), height: normalize(24) }}
+                  resizeMode="contain"
+                />
               </TouchableOpacity>
               <TouchableOpacity style={styles.socialButton}>
                 <MaterialIcons name="apple" size={normalize(24)} color="#000" />
@@ -366,7 +371,7 @@ export default function Login() {
               Enter your email address and we'll send you instructions to reset your password.
             </Text>
 
-            <View style={styles.inputWrapper}>
+            <View style={[styles.inputWrapper, { marginBottom: normalize(24) }]}>
               <MaterialIcons
                 name="email"
                 size={normalize(20)}
@@ -408,21 +413,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
   },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
     flexGrow: 1,
-  },
-  heroContainer: {
-    // Removed to use fixedHeroContainer
   },
   fixedHeroContainer: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    height: height * 0.4, // Match Sign Up height
+    height: height * 0.4,
     zIndex: 0,
   },
   heroImage: {
@@ -439,7 +438,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heroText: {
-    fontSize: normalize(32),
+    fontSize: normalize(38),
     fontWeight: 'bold',
     color: '#fff',
     fontFamily: 'sora_sbold',
@@ -455,14 +454,23 @@ const styles = StyleSheet.create({
     marginTop: -normalize(24),
     paddingHorizontal: normalize(24),
     paddingTop: normalize(32),
-    paddingBottom: normalize(100),
-    minHeight: height * 0.7, // Ensure it covers enough space
+    paddingBottom: normalize(40),
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: normalize(24),
+  },
+  titleDivider: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#e0e0e0',
   },
   title: {
     fontSize: normalize(22),
     fontWeight: 'bold',
     color: '#000',
-    marginBottom: normalize(24),
+    marginHorizontal: normalize(16),
     textAlign: 'center',
   },
   inputGroup: {
@@ -476,7 +484,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e0e0e0',
     paddingHorizontal: normalize(16),
-    height: normalize(56), // Fixed height matching sign up/login consistency
+    height: normalize(56),
   },
   inputError: {
     borderColor: '#ff0000',
@@ -489,7 +497,7 @@ const styles = StyleSheet.create({
     fontSize: normalize(17),
     color: '#666',
     height: '100%',
-    textAlignVertical: 'center', // for Android
+    textAlignVertical: 'center',
     fontWeight: '500',
   },
   eyeIcon: {
@@ -527,7 +535,7 @@ const styles = StyleSheet.create({
     borderRadius: normalize(8),
     paddingVertical: normalize(16),
     alignItems: 'center',
-    marginBottom: normalize(20),
+    marginBottom: normalize(12),
   },
   buttonDisabled: {
     opacity: 0.7,
@@ -540,7 +548,7 @@ const styles = StyleSheet.create({
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: normalize(24),
+    marginVertical: normalize(16),
   },
   divider: {
     flex: 1,
