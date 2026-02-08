@@ -327,7 +327,7 @@ export default function Login() {
                 disabled={!request}
               >
                 <Image
-                  source={{ uri: 'https://developers.google.com/identity/images/g-logo.png' }}
+                  source={{ uri: 'https://www.gstatic.com/images/branding/product/2x/googleg_48dp.png' }}
                   style={{ width: normalize(24), height: normalize(24) }}
                   resizeMode="contain"
                 />
@@ -404,7 +404,7 @@ export default function Login() {
           </View>
         </View>
       </Modal>
-    </View>
+    </View >
   );
 }
 

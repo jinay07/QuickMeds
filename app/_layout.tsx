@@ -126,7 +126,7 @@ function RootLayoutNav() {
         options={{ headerShown: false }}
       />
       <Stack.Screen name="auth" options={{ headerShown: false }} />
-      <Stack.Screen name="profile_screens" options={{ headerShown: true }} />
+      <Stack.Screen name="profile_screens" options={{ headerShown: false }} />
       <Stack.Screen name="camera/index" options={{ headerShown: false }} />
       <Stack.Screen name="search/index" options={{ headerShown: false }} />
       <Stack.Screen name="productDetail/index" options={{ headerShown: false }} />
