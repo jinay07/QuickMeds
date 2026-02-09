@@ -261,13 +261,13 @@ const Cart = () => {
                 <Text style={styles.totalText}>Total: ₹{total.toFixed(2)}</Text>
                 <TouchableOpacity
                     style={[styles.orderButton, loading && styles.orderButtonDisabled]}
-                    onPress={moveCartToOrders}
+                    onPress={() => router.push('/cart/checkout')}
                     disabled={loading}
                 >
                     {loading ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
-                        <Text style={styles.orderButtonText}>Place Order</Text>
+                        <Text style={styles.orderButtonText}>Proceed to Checkout</Text>
                     )}
                 </TouchableOpacity>
             </View>

@@ -1,404 +1,339 @@
-import { View, Text, StyleSheet, StatusBar, FlatList, Platform, TouchableOpacity, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Platform, TouchableOpacity, ActivityIndicator, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/Colors';
 import React, { useEffect, useState, useCallback } from 'react';
-import { ActivityIndicator } from 'react-native';
-import ProductBlockOrdered from '../../components/ProductBlockOrdered';
-import { collection, getDocs, doc, getDoc, deleteDoc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../config/FirebaseConfig';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import BackButton from '@/components/BackButton';
-import { OrderCardSkeleton } from '@/components/Skeletons';
+import { Ionicons } from '@expo/vector-icons';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const isIOS = Platform.OS === 'ios';
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// Responsive scaling based on screen size
-const widthScale = SCREEN_WIDTH / 375; // Base width for iPhone 8
-const heightScale = SCREEN_HEIGHT / 812; // Base height for iPhone 8
-const scale = Math.min(widthScale, heightScale);
+const STATUS_FLOW = [
+    { status: 'Order Placed', time: 0 },
+    { status: 'Confirmed by Store', time: 10000 }, // 10s
+    { status: 'Packed', time: 30000 },            // 30s
+    { status: 'Dispatched', time: 60000 },        // 1m
+    { status: 'Out for Delivery', time: 120000 }, // 2m
+    { status: 'Delivered', time: 240000 }         // 4m
+];
 
-// Normalize sizes based on device screen dimensions
-const normalize = (size: number) => { // Added type annotation for size
-    const newSize = size * scale;
-    if (Platform.OS === 'ios') {
-        return Math.round(newSize);
+const getStatusForTime = (createdAtMs: number) => {
+    const elapsed = Date.now() - createdAtMs;
+    // Find the last status that matches the elapsed time
+    for (let i = STATUS_FLOW.length - 1; i >= 0; i--) {
+        if (elapsed >= STATUS_FLOW[i].time) {
+            return STATUS_FLOW[i].status;
+        }
     }
-    return Math.round(newSize * 1.0); // Increased scaling for Android
+    return 'Order Placed';
 };
 
-// Responsive padding/margin values
-const spacing = {
-    xs: normalize(4),
-    sm: normalize(8),
-    md: normalize(16),
-    lg: normalize(24),
-    xl: normalize(32)
-};
-
-interface OrderItem {
-    CardId: string;
-    date?: any; // Add date property
-    [key: string]: any;  // For other dynamic properties
-};
-export default function orders() {
-    const [itemList, setitemList] = useState<OrderItem[]>([]);
+export default function Orders() {
+    const [orders, setOrders] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
-
     const [refreshing, setRefreshing] = useState(false);
+
     const router = useRouter();
     const navigation = useNavigation();
     const { currentUser } = useAuth();
 
-    // When component mounts or user changes
-    useEffect(() => {
-        console.log("Orders component mounted or user changed:", currentUser?.uid);
-
-        // Reset state when user changes to prevent showing previous user's orders
-        setitemList([]);
-        setLoading(true);
-
-        // Only fetch orders if a user is logged in
-        if (currentUser) {
-            refresh();
-        } else {
-            // No user, so nothing to fetch
-            setLoading(false);
-        }
-    }, [currentUser]);
-
-    const refresh = () => {
-        setRefreshing(true);
-        // Added slight delay for loading
-        setTimeout(() => {
-            getItems();
-        }, 500);
-    }
-
     useEffect(() => {
         navigation.setOptions({
-            headerTitle: 'Orders',
+            headerTitle: 'My Orders',
             headerTitleAlign: 'center',
             headerShown: true,
-            headerTransparent: false,
-            headerBlurEffect: 'none',
-            headerStyle: {
-                backgroundColor: '#ffffff',
-                ...(Platform.OS === 'ios' && {
-                    shadowColor: 'transparent',
-                    shadowOpacity: 0,
-                    elevation: 0,
-                }),
-            },
-            headerTitleStyle: {
-                color: '#1D9C93',
-                fontWeight: '600',
-                fontSize: 18,
-            },
-            headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-            headerLeftContainerStyle: {
-                paddingLeft: 15,
-            },
-            headerRight: () => (
-                <TouchableOpacity onPress={refresh} disabled={refreshing || loading} style={styles.headerRightButton}>
-                    <MaterialIcons name="refresh" size={24} color="#1D9C93" />
-                </TouchableOpacity>
-            ),
-            headerRightContainerStyle: {
-                paddingRight: 15,
-            },
+            headerStyle: { backgroundColor: '#fff' },
+            headerTitleStyle: { color: Colors.light.primary, fontWeight: '600', fontSize: 18 },
+            headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
         });
-    }, [navigation, refresh, refreshing, loading]);
+    }, []);
 
-    // Refresh orders whenever this screen comes into focus
     useFocusEffect(
         useCallback(() => {
-            console.log("Orders screen focused - refreshing data");
-            if (currentUser) {
-                refresh();
-            }
+            if (currentUser) fetchOrders();
+        }, [currentUser])
+    );
 
-            // Return cleanup function
+    const fetchOrders = () => {
+        if (!currentUser) return;
+        setLoading(true);
+
+        const ordersRef = collection(db, 'Users', currentUser.uid, 'Orders');
+
+        // Real-time listener
+        const unsubscribe = onSnapshot(ordersRef, (snapshot) => {
+            const fetchedOrders = snapshot.docs.map((d) => {
+                const data = d.data();
+                const createdAt = data.createdAt?.toDate ? data.createdAt.toDate().getTime() :
+                    (data.createdAt instanceof Date ? data.createdAt.getTime() : new Date(data.createdAt).getTime());
+
+                // Calculate status for display ONLY (don't write to DB here to avoid conflicts)
+                const computedStatus = getStatusForTime(createdAt);
+                // Use computed status if it's "ahead" of stored status, otherwise use stored (e.g. if we delivered manually)
+                // Actually, just showing computed status logic based on time is cleaner for this simulation.
+                // We'll prioritize the computed status if stored status is not 'Delivered'.
+                const displayStatus = (data.status === 'Delivered') ? 'Delivered' : computedStatus;
+
+                return {
+                    id: d.id,
+                    ...data,
+                    status: displayStatus,
+                    createdAt: createdAt
+                };
+            });
+
+            // Sort by date desc
+            fetchedOrders.sort((a, b) => b.createdAt - a.createdAt);
+
+            // Deduplicate just in case (though snapshot shouldn't have dupes)
+            const uniqueOrders = fetchedOrders.filter((item, index, self) =>
+                index === self.findIndex((t) => (
+                    t.id === item.id
+                ))
+            );
+
+            setOrders(uniqueOrders);
+            setLoading(false);
+            setRefreshing(false);
+        }, (error) => {
+            console.error("Error fetching orders:", error);
+            setLoading(false);
+            setRefreshing(false);
+        });
+
+        return unsubscribe;
+    };
+
+    useFocusEffect(
+        useCallback(() => {
+            let unsub: () => void;
+            if (currentUser) {
+                unsub = fetchOrders() as any;
+            }
             return () => {
-                console.log("Orders screen unfocused");
+                if (unsub) unsub();
             };
         }, [currentUser])
     );
 
+    const handleRefresh = () => {
+        setRefreshing(true);
+        // Re-trigger listener (though onSnapshot handles it, this might be redundant but gives user feedback)
+        // In onSnapshot pattern, refresh isn't strictly needed, but we can just let it be.
+        setTimeout(() => setRefreshing(false), 1000);
+    };
 
+    const renderOrderItem = ({ item }: { item: any }) => {
+        // Calculate progress for stepper
+        const currentStatusIndex = STATUS_FLOW.findIndex(s => s.status === item.status);
+        const progress = (currentStatusIndex / (STATUS_FLOW.length - 1));
 
-    const [productPrices, setProductPrices] = useState({}); // Store prices by product ID
-
-    const addprice = (productId: string, price: number) => {
-        setProductPrices((prevPrices) => ({
-            ...prevPrices,
-            [productId]: price
-        }));
-    }
-
-    const getItems = async () => {
-        try {
-            console.log("Starting to fetch orders for user:", currentUser?.uid);
-            setitemList([]);
-
-            // Check if a user is signed in
-            if (!currentUser) {
-                console.log('No user is signed in');
-                setLoading(false);
-                setRefreshing(false);
-                return;
-            }
-
-            // Use the current user's ID to fetch their orders
-            const orderCollectionRef = collection(db, 'Users', currentUser.uid, 'Orders');
-            console.log("Fetching orders from:", `Users/${currentUser.uid}/Orders`);
-
-            const orderSnapshot = await getDocs(orderCollectionRef);
-
-            console.log(`Found ${orderSnapshot.docs.length} orders for user ${currentUser.uid}`);
-
-            // If there are no orders, end early
-            if (orderSnapshot.empty) {
-                console.log('No orders found for this user');
-                setLoading(false);
-                setRefreshing(false);
-                return;
-            }
-
-            const productPromises = orderSnapshot.docs.map(async (orderDoc) => {
-                const orderData = orderDoc.data();
-                console.log("Processing order:", orderDoc.id, "with data:", JSON.stringify(orderData));
-
-                // Skip if missing required fields
-                if (!orderData.category || !orderData.id) {
-                    console.log(`Order ${orderDoc.id} missing required fields:`, JSON.stringify(orderData));
-                    return null;
-                }
-
-                const productRef = doc(db, 'products', 'categories', orderData.category, orderData.id);
-
-                try {
-                    const productSnap = await getDoc(productRef);
-
-                    if (productSnap.exists()) {
-                        return {
-                            ...productSnap.data(),
-                            CardId: orderDoc.id,
-                            ...orderData,
-                            status: orderData.status || 'Ordered'
-                        };
-                    } else {
-                        console.log(`Product not found: category=${orderData.category}, id=${orderData.id}`);
-                        // Return a placeholder item with available order data
-                        return {
-                            CardId: orderDoc.id,
-                            ...orderData,
-                            name: orderData.name || `Product #${orderData.id}`,
-                            imageUrl: 'https://via.placeholder.com/100',
-                            status: orderData.status || 'Ordered'
-                        };
-                    }
-                } catch (error) {
-                    console.error(`Error fetching product details:`, error);
-                    return null;
-                }
-            });
-
-            const products = (await Promise.all(productPromises)).filter(product => product !== null);
-            console.log(`Processed ${products.length} valid order products`);
-
-            // Sort orders by date descending (most recent first)
-            products.sort((a, b) => {
-                // Use explicit type assertion to treat a and b as OrderItem
-                const aItem = a as OrderItem;
-                const bItem = b as OrderItem;
-
-                const aDate = aItem.date?.toDate ? aItem.date.toDate().getTime() : new Date(aItem.date || new Date()).getTime();
-                const bDate = bItem.date?.toDate ? bItem.date.toDate().getTime() : new Date(bItem.date || new Date()).getTime();
-                return bDate - aDate;
-            });
-
-            setitemList(products);
-            console.log(`Set itemList with ${products.length} orders`);
-        } catch (error) {
-            console.error('Error fetching ordered items:', error);
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
-        }
-    }
-    if (loading || refreshing) {
         return (
-            <SafeAreaView style={[styles.safeArea, isIOS && { marginTop: -normalize(15) }]}>
-                <View style={styles.container}>
-                    <View style={Platform.OS === 'android' ? { marginTop: 10 } : {}}>
-                        {[1, 2, 3, 4].map((item) => (
-                            <OrderCardSkeleton key={item} />
-                        ))}
+            <TouchableOpacity
+                style={styles.card}
+                onPress={() => router.push({
+                    pathname: '/profile_screens/OrderDetails',
+                    params: { orderId: item.id, orderData: JSON.stringify(item) }
+                })}
+            >
+                {/* Header */}
+                <View style={styles.cardHeader}>
+                    <View>
+                        <Text style={styles.sellerName}>Seller: {item.sellerId}</Text>
+                        <Text style={styles.orderId}>Order #{item.orderId || item.id.slice(0, 6)}</Text>
+                    </View>
+                    <View style={styles.statusBadge}>
+                        <Text style={[styles.statusText, {
+                            color: item.status === 'Delivered' ? '#28a745' : Colors.light.primary
+                        }]}>
+                            {item.status}
+                        </Text>
                     </View>
                 </View>
-            </SafeAreaView>
+
+                {/* Items Preview */}
+                <View style={styles.itemsContainer}>
+                    {item.items && item.items.slice(0, 2).map((prod: any, idx: number) => (
+                        <Text key={idx} style={styles.itemText} numberOfLines={1}>
+                            {prod.quantity}x {prod.name}
+                        </Text>
+                    ))}
+                    {item.items && item.items.length > 2 && (
+                        <Text style={styles.moreText}>+ {item.items.length - 2} more items</Text>
+                    )}
+                </View>
+
+                {/* Footer */}
+                <View style={styles.cardFooter}>
+                    <View>
+                        <Text style={styles.dateText}>
+                            {new Date(item.createdAt).toLocaleDateString()} at {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </Text>
+                        {item.estimatedDelivery && item.status !== 'Delivered' && (
+                            <Text style={styles.etaText}>
+                                ETA: {new Date(item.estimatedDelivery).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </Text>
+                        )}
+                    </View>
+                    <Text style={styles.amountText}>₹{item.totalAmount?.toFixed(2)}</Text>
+                </View>
+
+                {/* Progress Bar (Visual Only) */}
+                <View style={styles.progressBarBg}>
+                    <View style={[styles.progressBarFill, { flex: progress }]} />
+                </View>
+            </TouchableOpacity>
         );
-    }
+    };
 
-    // Show empty state if: no items OR user not logged in
-    if (itemList.length === 0 || !currentUser) {
-        return (
-            <SafeAreaView style={[styles.safeArea, isIOS && { marginTop: -normalize(15) }]}>
-                <View style={styles.container}>
-
-                    <View style={styles.emptymsg_container}>
-                        <MaterialIcons name="shopping-bag" size={normalize(60)} color="#e0e0e0" />
-                        <Text style={styles.emptymsg}>No orders yet</Text>
-                        <Text style={styles.emptymsg_subtitle}>When you place orders, they will appear here</Text>
-                        <TouchableOpacity
-                            style={styles.shopNowButton
-                            }
-                            onPress={() => router.push('/')}
-                        >
-                            <Text style={styles.shopNowText}>Shop Now</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            </SafeAreaView>
-        )
+    if (loading && !refreshing) {
+        return <View style={styles.center}><ActivityIndicator size="large" color={Colors.light.primary} /></View>;
     }
 
     return (
-        <SafeAreaView style={[styles.safeArea, isIOS && { marginTop: -normalize(15) }]}>
-            <View style={styles.container}>
-
-                <FlatList
-                    data={itemList
-                    }
-                    renderItem={({ item }) => <ProductBlockOrdered product={{ ...item, orderType: 'order' }} />}
-                    keyExtractor={(item, index) => index.toString()}
-                    refreshing={refreshing
-                    }
-                    onRefresh={refresh
-                    }
-                    ItemSeparatorComponent={() => <View style={{ height: 1 }} />}
-                    contentContainerStyle={styles.listContainer
-                    }
-                />
-            </View>
-        </SafeAreaView>
-    )
+        <View style={styles.container}>
+            <FlatList
+                data={orders}
+                renderItem={renderOrderItem}
+                keyExtractor={item => item.id}
+                contentContainerStyle={styles.listContent}
+                refreshing={refreshing}
+                onRefresh={handleRefresh}
+                ListEmptyComponent={
+                    <View style={styles.emptyContainer}>
+                        <Ionicons name="cart-outline" size={60} color="#ccc" />
+                        <Text style={styles.emptyText}>No orders yet</Text>
+                        <TouchableOpacity style={styles.shopBtn} onPress={() => router.push('/(tabs)/home')}>
+                            <Text style={styles.shopBtnText}>Start Shopping</Text>
+                        </TouchableOpacity>
+                    </View>
+                }
+            />
+        </View>
+    );
 }
 
 const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: '#ffffff',
-        marginLeft: Platform.select({
-            ios: -normalize(5),
-            android: 0
-        })
-    },
     container: {
         flex: 1,
-        backgroundColor: 'white',
-        paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 20 : 20,
-        marginTop: isIOS ? normalize(-35) : normalize(-75), // Adjusted to reduce gap on Android
+        backgroundColor: '#f5f5f5',
     },
-    head_text: {
-        paddingLeft: 20,
-        fontSize: 28,
-        color: Colors.light.primary,
-        fontFamily: 'sora_sbold'
-    },
-    loading: {
+    center: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center'
     },
-    emptymsg_container: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingHorizontal: normalize(20)
+    listContent: {
+        padding: 15,
+        paddingBottom: 50
     },
-    emptymsg: {
-        color: '#646b70',
-        fontSize: normalize(18),
-        fontFamily: 'sora',
-        fontWeight: 'bold',
-        marginTop: normalize(16)
-    },
-    emptymsg_subtitle: {
-        color: Colors.light.primary,
-        textAlign: 'center',
-        fontSize: normalize(14),
-        fontFamily: 'sora',
-        marginTop: normalize(8),
-        marginBottom: normalize(24)
-    },
-    shopNowButton: {
-        backgroundColor: Colors.light.primary,
-        paddingVertical: normalize(12),
-        paddingHorizontal: normalize(24),
-        borderRadius: normalize(8),
-        marginTop: normalize(10)
-    },
-    shopNowText: {
-        color: 'white',
-        fontSize: normalize(16),
-        fontFamily: 'sora',
-        fontWeight: 'bold'
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: spacing.sm,
-        paddingTop: isIOS ? spacing.sm : spacing.xl,
+    card: {
         backgroundColor: '#fff',
-        minHeight: normalize(50),
-        paddingLeft: spacing.sm
+        borderRadius: 12,
+        marginBottom: 15,
+        padding: 15,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4
     },
-    androidHeader: {
-        paddingTop: normalize(25),
-        marginTop: normalize(10)
+    cardHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 10
     },
-    backButton: {
-        paddingHorizontal: spacing.sm,
-        justifyContent: 'center',
-        minWidth: normalize(44),
-        minHeight: normalize(44)
+    sellerName: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333'
     },
-    refreshButton: {
-        padding: normalize(8),
-        marginRight: normalize(10)
+    orderId: {
+        fontSize: 12,
+        color: '#888',
+        marginTop: 2
     },
-    pageTitle: {
-        flex: 1,
-        fontSize: normalize(18),
-        fontWeight: Platform.select({
-            ios: '600',
-            android: 'bold'
-        }),
-        color: '#646b70',
-        textAlign: 'center',
-        marginRight: normalize(0)
+    statusBadge: {
+        backgroundColor: '#f0fdf4',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6
     },
-    androidPageTitle: {
-        textAlign: 'left',
-        marginLeft: normalize(-5),
-        marginTop: spacing.md + normalize(-1),
-        fontSize: normalize(18)
+    statusText: {
+        fontSize: 12,
+        fontWeight: '600'
     },
-    listContainer: {
-        paddingTop: 0,
-        paddingBottom: spacing.md,
-        paddingHorizontal: 0
+    itemsContainer: {
+        marginBottom: 12
     },
-    headerBackButton: {
-        marginLeft: 0,
-        paddingHorizontal: 0,
+    itemText: {
+        fontSize: 14,
+        color: '#555',
+        marginBottom: 2
     },
-    headerRightButton: {
-        padding: 5,
-        marginTop: Platform.OS === 'android' ? 3 : 0,
+    moreText: {
+        fontSize: 12,
+        color: '#888',
+        marginTop: 2
+    },
+    cardFooter: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#f0f0f0'
+    },
+    dateText: {
+        fontSize: 12,
+        color: '#999',
+        marginBottom: 2
+    },
+    etaText: {
+        fontSize: 12,
+        color: '#28a745',
+        fontWeight: '600'
+    },
+    amountText: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333'
+    },
+    progressBarBg: {
+        height: 4,
+        backgroundColor: '#eee',
+        borderRadius: 2,
+        marginTop: 12,
+        flexDirection: 'row',
+        overflow: 'hidden'
+    },
+    progressBarFill: {
+        backgroundColor: Colors.light.primary,
+        borderRadius: 2
+    },
+    emptyContainer: {
+        alignItems: 'center',
+        marginTop: 50
+    },
+    emptyText: {
+        marginTop: 10,
+        fontSize: 16,
+        color: '#888'
+    },
+    shopBtn: {
+        marginTop: 15,
+        backgroundColor: Colors.light.primary,
+        paddingVertical: 10,
+        paddingHorizontal: 20,
+        borderRadius: 8
+    },
+    shopBtnText: {
+        color: '#fff',
+        fontWeight: '600'
     }
 });

@@ -1,0 +1,363 @@
+import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { Colors } from '@/constants/Colors';
+import BackButton from '@/components/BackButton';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { db } from '../../config/FirebaseConfig';
+import { useAuth } from '@/contexts/AuthContext';
+
+const STATUSES = [
+    'Order Placed',
+    'Confirmed by Store',
+    'Packed',
+    'Dispatched',
+    'Out for Delivery',
+    'Delivered'
+];
+
+export default function OrderDetails() {
+    const { orderId, orderData } = useLocalSearchParams();
+    const navigation = useNavigation();
+    const { currentUser } = useAuth();
+
+    // Initial state from params if available, else null
+    const [order, setOrder] = useState<any>(
+        orderData && typeof orderData === 'string' ? JSON.parse(orderData) : null
+    );
+
+    useEffect(() => {
+        navigation.setOptions({
+            headerTitle: 'Order Details',
+            headerTitleAlign: 'center',
+            headerStyle: { backgroundColor: '#fff' },
+            headerTitleStyle: { color: Colors.light.primary, fontWeight: '600', fontSize: 18 },
+            headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+        });
+    }, []);
+
+    // Effect 1: Listen for DB updates
+    useEffect(() => {
+        if (!currentUser || !orderId) return;
+
+        const orderDocId = Array.isArray(orderId) ? orderId[0] : orderId;
+        if (!orderDocId) return;
+
+        const unsub = onSnapshot(doc(db, 'Users', currentUser.uid, 'Orders', orderDocId), (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                const createdAt = data.createdAt?.toDate ? data.createdAt.toDate().getTime() :
+                    (data.createdAt instanceof Date ? data.createdAt.getTime() : new Date(data.createdAt).getTime());
+
+                setOrder({
+                    id: docSnap.id,
+                    ...data,
+                    createdAt
+                });
+            } else {
+                // Handle case where doc doesn't exist (deleted?)
+                console.log("Order document does not exist");
+            }
+        }, (err) => {
+            console.error("Order listener error:", err);
+        });
+
+        return () => unsub();
+    }, [currentUser, orderId]);
+
+    // Effect 2: Simulate Progression (Check every 5s)
+    useEffect(() => {
+        if (!order || !currentUser || !orderId || order.status === 'Delivered') return;
+
+        const checkAndUpdateStatus = async () => {
+            const now = Date.now();
+            const createdAt = new Date(order.createdAt).getTime();
+            const elapsed = now - createdAt;
+
+            let newStatus = order.status;
+            if (elapsed >= 240000) newStatus = 'Delivered';
+            else if (elapsed >= 120000) newStatus = 'Out for Delivery';
+            else if (elapsed >= 60000) newStatus = 'Dispatched';
+            else if (elapsed >= 30000) newStatus = 'Packed';
+            else if (elapsed >= 10000) newStatus = 'Confirmed by Store';
+
+            if (newStatus !== order.status) {
+                const orderDocId = Array.isArray(orderId) ? orderId[0] : orderId;
+                // Double check ID exists
+                if (!orderDocId) return;
+
+                try {
+                    await updateDoc(doc(db, 'Users', currentUser.uid, 'Orders', orderDocId), {
+                        status: newStatus
+                    });
+                    console.log(`Updated order status to ${newStatus}`);
+                } catch (e) {
+                    console.error("Failed to update status", e);
+                }
+            }
+        };
+
+        const timer = setInterval(checkAndUpdateStatus, 5000);
+        return () => clearInterval(timer);
+    }, [order, currentUser, orderId]);
+
+    if (!order) return <View style={styles.center}><ActivityIndicator size="large" color={Colors.light.primary} /></View>;
+
+    const currentStatusIndex = STATUSES.indexOf(order.status);
+    const activeIndex = currentStatusIndex !== -1 ? currentStatusIndex : 0;
+
+    return (
+        <ScrollView style={styles.container}>
+            {/* Header Info */}
+            <View style={styles.section}>
+                <View style={styles.rowBetween}>
+                    <Text style={styles.orderId}>Order #{order.orderId || (order.id ? order.id.slice(0, 6) : 'Wait...')}</Text>
+                    <Text style={styles.date}>{new Date(order.createdAt).toLocaleDateString()}</Text>
+                </View>
+                <Text style={styles.seller}>Sold by: {order.sellerId}</Text>
+                <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : Colors.light.primary }]}>
+                    {order.status}
+                </Text>
+            </View>
+
+            {/* Status Stepper */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Track Order</Text>
+                <View style={styles.stepperContainer}>
+                    {STATUSES.map((status, index) => {
+                        const isCompleted = index <= activeIndex;
+                        const isCurrent = index === activeIndex;
+
+                        return (
+                            <View key={index} style={styles.stepRow}>
+                                {/* Line */}
+                                <View style={styles.stepIndicator}>
+                                    <View style={[styles.circle, isCompleted && styles.circleActive]}>
+                                        {isCompleted && <Ionicons name="checkmark" size={12} color="#fff" />}
+                                    </View>
+                                    {index < STATUSES.length - 1 && (
+                                        <View style={[styles.line, index < activeIndex && styles.lineActive]} />
+                                    )}
+                                </View>
+                                {/* Text */}
+                                <View style={styles.stepContent}>
+                                    <Text style={[styles.stepText, isCompleted && styles.stepTextActive]}>
+                                        {status}
+                                    </Text>
+                                    {isCurrent && <Text style={styles.currentLabel}>In Progress</Text>}
+                                </View>
+                            </View>
+                        );
+                    })}
+                </View>
+            </View>
+
+            {/* Items */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Items in this Order</Text>
+                {order.items && order.items.map((item: any, index: number) => (
+                    <View key={index} style={styles.itemRow}>
+                        <Image source={{ uri: item.imageUrl }} style={styles.itemImage} resizeMode="contain" />
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.itemName}>{item.name}</Text>
+                            <Text style={styles.itemMeta}>Qty: {item.quantity} • ₹{item.price}</Text>
+                        </View>
+                        <Text style={styles.itemTotal}>₹{item.price * item.quantity}</Text>
+                    </View>
+                ))}
+            </View>
+
+            {/* Address */}
+            {order.address && (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Delivery Address</Text>
+                    <Text style={styles.addressName}>{order.address.name}</Text>
+                    <Text style={styles.addressText}>
+                        {order.address.houseNo}, {order.address.street}
+                    </Text>
+                    <Text style={styles.addressText}>
+                        {order.address.city} - {order.address.pincode}
+                    </Text>
+                    <Text style={styles.addressText}>Phone: {order.address.mobile}</Text>
+                </View>
+            )}
+
+            {/* Bill Details */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Payment Summary</Text>
+                <View style={styles.rowBetween}>
+                    <Text style={styles.billLabel}>Item Total</Text>
+                    <Text style={styles.billValue}>₹{order.totalAmount?.toFixed(2)}</Text>
+                </View>
+                {/* Note: In real app we store fee split in order doc. Assuming included or separate */}
+                <View style={[styles.rowBetween, { marginTop: 10, borderTopWidth: 1, borderColor: '#eee', paddingTop: 10 }]}>
+                    <Text style={styles.totalLabel}>Grand Total</Text>
+                    <Text style={styles.totalValue}>₹{order.totalAmount?.toFixed(2)}</Text>
+                </View>
+                <Text style={styles.paymentMethod}>Paid via UPI</Text>
+            </View>
+
+            <View style={{ height: 30 }} />
+        </ScrollView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: '#f5f5f5',
+    },
+    center: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center'
+    },
+    section: {
+        backgroundColor: '#fff',
+        marginTop: 10,
+        padding: 15,
+        elevation: 1
+    },
+    rowBetween: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 5
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333',
+        marginBottom: 15
+    },
+    orderId: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#333'
+    },
+    date: {
+        fontSize: 12,
+        color: '#888'
+    },
+    seller: {
+        fontSize: 14,
+        color: '#666',
+        marginTop: 5
+    },
+    status: {
+        marginTop: 5,
+        fontWeight: '600',
+        fontSize: 14
+    },
+    stepperContainer: {
+        paddingLeft: 10
+    },
+    stepRow: {
+        flexDirection: 'row',
+        paddingBottom: 25 // increased spacing
+    },
+    stepIndicator: {
+        alignItems: 'center',
+        marginRight: 15
+    },
+    circle: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        backgroundColor: '#ddd',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 1
+    },
+    circleActive: {
+        backgroundColor: Colors.light.primary
+    },
+    line: {
+        width: 2,
+        flex: 1, // Stretch to fill space to next circle
+        backgroundColor: '#ddd',
+        position: 'absolute',
+        top: 20,
+        bottom: -25 // extend to next step
+    },
+    lineActive: {
+        backgroundColor: Colors.light.primary
+    },
+    stepContent: {
+        flex: 1,
+        justifyContent: 'center',
+        marginTop: -5 // align with circle
+    },
+    stepText: {
+        fontSize: 14,
+        color: '#888'
+    },
+    stepTextActive: {
+        color: '#333',
+        fontWeight: '600'
+    },
+    currentLabel: {
+        fontSize: 10,
+        color: Colors.light.primary,
+        marginTop: 2
+    },
+    itemRow: {
+        flexDirection: 'row',
+        marginBottom: 15,
+        alignItems: 'center'
+    },
+    itemImage: {
+        width: 50,
+        height: 50,
+        borderRadius: 5,
+        backgroundColor: '#eee',
+        marginRight: 10
+    },
+    itemName: {
+        fontSize: 14,
+        color: '#333',
+        fontWeight: '500'
+    },
+    itemMeta: {
+        fontSize: 12,
+        color: '#888'
+    },
+    itemTotal: {
+        fontWeight: '600',
+        color: '#333'
+    },
+    addressName: {
+        fontWeight: '600',
+        fontSize: 14,
+        marginBottom: 2
+    },
+    addressText: {
+        fontSize: 14,
+        color: '#555',
+        marginBottom: 2
+    },
+    billLabel: {
+        color: '#666',
+        fontSize: 14
+    },
+    billValue: {
+        fontSize: 14,
+        color: '#333'
+    },
+    totalLabel: {
+        fontWeight: 'bold',
+        fontSize: 16
+    },
+    totalValue: {
+        fontWeight: 'bold',
+        fontSize: 16,
+        color: Colors.light.primary
+    },
+    paymentMethod: {
+        marginTop: 10,
+        fontSize: 12,
+        color: '#888',
+        textAlign: 'right'
+    }
+});

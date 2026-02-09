@@ -72,7 +72,8 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: Platform.OS === 'android' ? 3 : 0
+    marginTop: Platform.OS === 'android' ? 3 : 0,
+    marginLeft: -5 // Move slightly left
   },
   icon: {
     // Any default icon styling can go here

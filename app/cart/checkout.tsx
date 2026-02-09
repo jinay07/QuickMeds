@@ -1,0 +1,494 @@
+import React, { useState, useEffect } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Alert,
+    Platform,
+    Image,
+    SafeAreaView
+} from 'react-native';
+import { useRouter, useNavigation } from 'expo-router';
+import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { db } from '../../config/FirebaseConfig';
+import { useAuth } from '@/contexts/AuthContext';
+import { Colors } from '@/constants/Colors';
+import BackButton from '@/components/BackButton';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/delivery';
+import { getDistance } from 'geolib';
+
+export default function Checkout() {
+    const navigation = useNavigation();
+    const router = useRouter();
+    const { currentUser } = useAuth();
+    const insets = useSafeAreaInsets();
+
+    const [cartItems, setCartItems] = useState<any[]>([]);
+    const [addresses, setAddresses] = useState<any[]>([]);
+    const [selectedAddress, setSelectedAddress] = useState<any>(null);
+    const [loading, setLoading] = useState(true);
+    const [paymentMethod, setPaymentMethod] = useState('UPI'); // UPI, Card, COD
+    const [userLoc, setUserLoc] = useState<any>(null); // To store user location for distance calc
+
+    // Fees
+    const DELIVERY_FEE = 40;
+    const PLATFORM_FEE = 5;
+
+    useEffect(() => {
+        navigation.setOptions({
+            headerTitle: 'Checkout',
+            headerTitleAlign: 'center',
+            headerShown: true,
+            headerStyle: { backgroundColor: '#fff' },
+            headerTitleStyle: { color: Colors.light.primary, fontWeight: '600', fontSize: 18 },
+            headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+        });
+        fetchData();
+    }, []);
+
+    const fetchData = async () => {
+        if (!currentUser) return;
+        setLoading(true);
+        try {
+            // 0. Fetch User Location for Distance Calc fallback
+            const userDoc = await getDoc(doc(db, 'Users', currentUser.uid));
+            if (userDoc.exists()) {
+                const uData = userDoc.data();
+                if (uData.location) setUserLoc(uData.location);
+            }
+
+            // 1. Fetch Addresses
+            const addressSnap = await getDocs(
+                collection(db, 'Users', currentUser.uid, 'Addresses')
+            );
+            const addressList = addressSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            setAddresses(addressList);
+            if (addressList.length > 0) {
+                // Default to first or one marked as default (if exists)
+                setSelectedAddress(addressList[0]);
+            }
+
+            // 2. Fetch Cart Items
+            const cartSnap = await getDocs(collection(db, 'Users', currentUser.uid, 'Cart'));
+            const items = [];
+
+            for (const cartDoc of cartSnap.docs) {
+                const cartData = cartDoc.data();
+                // Fetch product details
+                const productRef = doc(db, 'products', 'categories', cartData.category, cartData.id);
+                const productSnap = await getDoc(productRef);
+
+                if (productSnap.exists()) {
+                    const productData = productSnap.data();
+
+                    // Fetch Seller & Price details
+                    let finalPrice = productData.mrp;
+                    let sellerLocation = null;
+
+                    if (cartData.sellerid) {
+                        // We need to fetch seller location to calc distance
+                        const sellerDoc = await getDoc(doc(db, 'sellers', cartData.sellerid));
+                        if (sellerDoc.exists()) {
+                            sellerLocation = sellerDoc.data().location;
+                        }
+
+                        // Fetch specific price
+                        const sellerProductRef = collection(db, 'sellers', cartData.sellerid, 'products');
+                        const sellerProductSnapshot = await getDocs(sellerProductRef);
+                        sellerProductSnapshot.forEach((doc) => {
+                            if (doc.data().productid === cartData.id) {
+                                finalPrice = doc.data().price;
+                            }
+                        });
+                    }
+
+                    items.push({
+                        ...productData,
+                        ...cartData,
+                        cartId: cartDoc.id,
+                        price: finalPrice,
+                        originalPrice: productData.mrp,
+                        sellerLocation: sellerLocation
+                    });
+                }
+            }
+            setCartItems(items);
+        } catch (e) {
+            console.error('Error fetching checkout data:', e);
+            Alert.alert('Error', 'Failed to load checkout details');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Group items by Seller ID
+    const groupedItems = cartItems.reduce((acc, item) => {
+        const sellerId = item.sellerid || 'Unknown Seller';
+        if (!acc[sellerId]) acc[sellerId] = [];
+        acc[sellerId].push(item);
+        return acc;
+    }, {});
+
+    // Calculate Totals
+    const itemTotal = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+    const grandTotal = itemTotal + DELIVERY_FEE + PLATFORM_FEE;
+
+    const handlePay = () => {
+        if (!selectedAddress) {
+            Alert.alert('Address Required', 'Please select a delivery address');
+            return;
+        }
+
+        router.push({
+            pathname: '/cart/payment',
+            params: {
+                totalAmount: grandTotal,
+                items: JSON.stringify(cartItems),
+                address: JSON.stringify(selectedAddress),
+                groupedItems: JSON.stringify(groupedItems)
+            }
+        });
+    };
+
+    const getDeliveryTimeForGroup = (items: any[]) => {
+        if (!items || items.length === 0) return 'Calculating...';
+
+        // Use first item's seller location (assuming same seller per group)
+        const sellerLoc = items[0].sellerLocation;
+
+        // User location: Try selected address lat/lng if we had it (not in schema yet?), fallback to User Profile Location
+        // For now, let's use userLoc from profile if available.
+        const userLocation = userLoc;
+
+        let distanceKm = 5; // Default fallback distance 5km
+        if (sellerLoc && userLocation) {
+            const distMeters = getDistance(
+                { latitude: userLocation.latitude, longitude: userLocation.longitude },
+                { latitude: sellerLoc.latitude, longitude: sellerLoc.longitude }
+            );
+            distanceKm = distMeters / 1000;
+        }
+
+        const travelTime = calculateTravelDuration(distanceKm);
+        const window = calculateDeliveryWindow(travelTime);
+        return `Est. Delivery: ${window.formatted} (${travelTime + 3 + 2} mins)`; // Adding buffer visually
+    };
+
+    if (loading) {
+        return <View style={styles.center}><ActivityIndicator size="large" color={Colors.light.primary} /></View>;
+    }
+
+    return (
+        <View style={styles.container}>
+            <ScrollView contentContainerStyle={{ paddingBottom: 120 + insets.bottom }}>
+
+                {/* 1. Address Section */}
+                <View style={styles.section}>
+                    <View style={styles.sectionHeader}>
+                        <Text style={styles.sectionTitle}>Delivery Address</Text>
+                        <TouchableOpacity onPress={() => router.push('/profile_screens/ManageAddress')}>
+                            <Text style={styles.changeText}>{addresses.length > 0 ? 'Change' : 'Add'}</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {addresses.length === 0 ? (
+                        <TouchableOpacity
+                            style={styles.addAddressBtn}
+                            onPress={() => router.push('/profile_screens/AddAddress')}
+                        >
+                            <Text>+ Add New Address</Text>
+                        </TouchableOpacity>
+                    ) : (selectedAddress &&
+                        <View style={styles.selectedAddressCard}>
+                            <View style={styles.addressRow}>
+                                <Ionicons name="location-outline" size={20} color={Colors.light.primary} />
+                                <Text style={styles.addressType}>{selectedAddress.type || 'Home'}</Text>
+                            </View>
+                            <Text style={styles.addressText}>
+                                {selectedAddress.name}, {selectedAddress.houseNo}, {selectedAddress.street}, {selectedAddress.city} - {selectedAddress.pincode}
+                            </Text>
+                            <Text style={styles.addressMobile}>Phone: {selectedAddress.mobile}</Text>
+                        </View>
+                    )}
+                </View>
+
+                {/* 2. Order Items (Grouped) */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Order Items</Text>
+                    {Object.keys(groupedItems).map((sellerId) => (
+                        <View key={sellerId} style={styles.sellerGroup}>
+                            <View style={styles.sellerHeader}>
+                                <MaterialIcons name="storefront" size={20} color="#555" />
+                                <Text style={styles.sellerName}>Seller ID: {sellerId}</Text>
+                            </View>
+                            {/* Realistic Delivery Time */}
+                            <Text style={styles.deliveryTime}>
+                                {selectedAddress ? getDeliveryTimeForGroup(groupedItems[sellerId]) : 'Select Address to view ETA'}
+                            </Text>
+
+                            {groupedItems[sellerId].map((item: any, index: number) => (
+                                <View key={index} style={styles.itemRow}>
+                                    <Image source={{ uri: item.imageUrl }} style={styles.itemImage} resizeMode="contain" />
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
+                                        <Text style={styles.itemRef}>Qty: {item.quantity}</Text>
+                                        <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
+                                    </View>
+                                </View>
+                            ))}
+                        </View>
+                    ))}
+                </View>
+
+                {/* 3. Payment Options */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Payment Method</Text>
+                    {['UPI', 'Card', 'Cash on Delivery'].map((method) => (
+                        <TouchableOpacity
+                            key={method}
+                            style={styles.paymentOption}
+                            onPress={() => setPaymentMethod(method)}
+                        >
+                            <View style={styles.radioCircle}>
+                                {paymentMethod === method && <View style={styles.selectedRb} />}
+                            </View>
+                            <Text style={styles.paymentText}>{method}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+
+                {/* 4. Bill Summary */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Bill Details</Text>
+                    <View style={styles.billRow}>
+                        <Text style={styles.billLabel}>Item Total</Text>
+                        <Text style={styles.billValue}>₹{itemTotal.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.billRow}>
+                        <Text style={styles.billLabel}>Delivery Fee</Text>
+                        <Text style={styles.billValue}>₹{DELIVERY_FEE}</Text>
+                    </View>
+                    <View style={styles.billRow}>
+                        <Text style={styles.billLabel}>Platform Fee</Text>
+                        <Text style={styles.billValue}>₹{PLATFORM_FEE}</Text>
+                    </View>
+                    <View style={[styles.billRow, { borderTopWidth: 1, borderColor: '#eee', paddingTop: 10, marginTop: 5 }]}>
+                        <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>To Pay</Text>
+                        <Text style={[styles.billValue, { fontWeight: 'bold', fontSize: 18 }]}>₹{grandTotal.toFixed(2)}</Text>
+                    </View>
+                </View>
+
+            </ScrollView>
+
+            {/* Bottom Payment Bar with Safe Area */}
+            <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 15 }]}>
+                <View>
+                    <Text style={styles.totalLabel}>Grand Total</Text>
+                    <Text style={styles.totalAmount}>₹{grandTotal.toFixed(2)}</Text>
+                </View>
+                <TouchableOpacity style={styles.payButton} onPress={handlePay}>
+                    <Text style={styles.payButtonText}>Pay Now</Text>
+                </TouchableOpacity>
+            </View>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: '#f8f9fa',
+    },
+    center: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    section: {
+        backgroundColor: '#fff',
+        marginTop: 10,
+        padding: 15,
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#333',
+        marginBottom: 10,
+    },
+    changeText: {
+        color: Colors.light.primary,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    addAddressBtn: {
+        padding: 15,
+        borderWidth: 1,
+        borderColor: Colors.light.primary,
+        borderRadius: 8,
+        alignItems: 'center'
+    },
+    selectedAddressCard: {
+        padding: 10,
+        borderWidth: 1,
+        borderColor: '#eee',
+        borderRadius: 8
+    },
+    addressRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 5
+    },
+    addressType: {
+        fontWeight: '600',
+        marginLeft: 5,
+        color: '#333'
+    },
+    addressText: {
+        color: '#666',
+        marginBottom: 5
+    },
+    addressMobile: {
+        color: '#333',
+        fontWeight: '500'
+    },
+    sellerGroup: {
+        marginBottom: 15,
+        borderBottomWidth: 1,
+        borderBottomColor: '#eee',
+        paddingBottom: 15
+    },
+    sellerHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 5
+    },
+    sellerName: {
+        fontWeight: '600',
+        marginLeft: 5,
+        fontSize: 14
+    },
+    deliveryTime: {
+        color: '#28a745',
+        fontSize: 12,
+        marginBottom: 10,
+        marginLeft: 25,
+        fontWeight: '600'
+    },
+    itemRow: {
+        flexDirection: 'row',
+        marginBottom: 10
+    },
+    itemImage: {
+        width: 50,
+        height: 50,
+        marginRight: 10,
+        backgroundColor: '#f0f0f0',
+        borderRadius: 4
+    },
+    itemName: {
+        fontSize: 14,
+        color: '#333'
+    },
+    itemRef: {
+        fontSize: 12,
+        color: '#888',
+        marginVertical: 2
+    },
+    itemPrice: {
+        fontWeight: '600',
+        color: '#333'
+    },
+    paymentOption: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: '#f0f0f0'
+    },
+    radioCircle: {
+        height: 20,
+        width: 20,
+        borderRadius: 10,
+        borderWidth: 2,
+        borderColor: Colors.light.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 10
+    },
+    selectedRb: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: Colors.light.primary,
+    },
+    paymentText: {
+        fontSize: 15,
+        color: '#333'
+    },
+    billRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 8
+    },
+    billLabel: {
+        color: '#666',
+        fontSize: 14
+    },
+    billValue: {
+        color: '#333',
+        fontSize: 14
+    },
+    bottomBar: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: '#fff',
+        paddingHorizontal: 15,
+        paddingTop: 15,
+        borderTopWidth: 1,
+        borderTopColor: '#eee',
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        elevation: 10,
+        shadowColor: "#000",
+        shadowOffset: {
+            width: 0,
+            height: -3,
+        },
+        shadowOpacity: 0.1,
+        shadowRadius: 3,
+    },
+    totalLabel: {
+        fontSize: 12,
+        color: '#888'
+    },
+    totalAmount: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: '#333'
+    },
+    payButton: {
+        backgroundColor: Colors.light.primary,
+        paddingVertical: 12,
+        paddingHorizontal: 30,
+        borderRadius: 8
+    },
+    payButtonText: {
+        color: '#fff',
+        fontWeight: '600',
+        fontSize: 16
+    }
+});
