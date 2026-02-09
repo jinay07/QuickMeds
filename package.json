@@ -15,7 +15,7 @@
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/masked-view": "^0.1.11",
-    "expo": "~54.0.33",
+    "expo": "~54.0.23",
     "expo-auth-session": "~7.0.10",
     "expo-camera": "~17.0.10",
     "expo-constants": "~18.0.13",

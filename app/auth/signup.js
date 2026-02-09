@@ -539,6 +539,8 @@ const styles = StyleSheet.create({
     marginHorizontal: normalize(16),
     color: '#666',
     fontSize: normalize(14),
+    flexShrink: 0,
+    paddingHorizontal: normalize(4),
   },
   socialContainer: {
     flexDirection: 'row',
