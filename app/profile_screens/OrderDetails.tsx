@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity } from 'react-native';
 import React, { useEffect, useState } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Colors } from '@/constants/Colors';
@@ -26,6 +26,7 @@ export default function OrderDetails() {
     const [order, setOrder] = useState<any>(
         orderData && typeof orderData === 'string' ? JSON.parse(orderData) : null
     );
+    const [showTaxBreakdown, setShowTaxBreakdown] = useState(false);
 
     useEffect(() => {
         navigation.setOptions({
@@ -73,14 +74,25 @@ export default function OrderDetails() {
         const checkAndUpdateStatus = async () => {
             const now = Date.now();
             const createdAt = new Date(order.createdAt).getTime();
+            const estimatedDelivery = order.estimatedDelivery?.toDate ? order.estimatedDelivery.toDate().getTime() :
+                (order.estimatedDelivery ? new Date(order.estimatedDelivery).getTime() : createdAt + 900000); // fallback 15m
+
+            const totalDuration = estimatedDelivery - createdAt;
             const elapsed = now - createdAt;
 
             let newStatus = order.status;
-            if (elapsed >= 240000) newStatus = 'Delivered';
-            else if (elapsed >= 120000) newStatus = 'Out for Delivery';
-            else if (elapsed >= 60000) newStatus = 'Dispatched';
-            else if (elapsed >= 30000) newStatus = 'Packed';
-            else if (elapsed >= 10000) newStatus = 'Confirmed by Store';
+
+            // Adjusted timing for more realistic progression:
+            // Order Placed -> Confirmed by Store: 5% (quick)
+            // Confirmed by Store -> Packed: 20% (medium)
+            // Packed -> Dispatched: 35% (a little less than medium)
+            // Dispatched -> Out for Delivery: 60% (a little less than medium)
+            // Out for Delivery -> Delivered: 100% (more time for actual delivery)
+            if (elapsed >= totalDuration) newStatus = 'Delivered';
+            else if (elapsed >= totalDuration * 0.60) newStatus = 'Out for Delivery';
+            else if (elapsed >= totalDuration * 0.35) newStatus = 'Dispatched';
+            else if (elapsed >= totalDuration * 0.20) newStatus = 'Packed';
+            else if (elapsed >= totalDuration * 0.05) newStatus = 'Confirmed by Store';
 
             if (newStatus !== order.status) {
                 const orderDocId = Array.isArray(orderId) ? orderId[0] : orderId;
@@ -119,6 +131,11 @@ export default function OrderDetails() {
                 <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : Colors.light.primary }]}>
                     {order.status}
                 </Text>
+                {order.deliveryWindow && order.status !== 'Delivered' && (
+                    <Text style={styles.etaText}>
+                        Estimated Delivery: {order.deliveryWindow.formatted}
+                    </Text>
+                )}
             </View>
 
             {/* Status Stepper */}
@@ -145,7 +162,7 @@ export default function OrderDetails() {
                                     <Text style={[styles.stepText, isCompleted && styles.stepTextActive]}>
                                         {status}
                                     </Text>
-                                    {isCurrent && <Text style={styles.currentLabel}>In Progress</Text>}
+                                    {isCurrent && status !== 'Delivered' && <Text style={styles.currentLabel}>In Progress</Text>}
                                 </View>
                             </View>
                         );
@@ -186,10 +203,47 @@ export default function OrderDetails() {
             {/* Bill Details */}
             <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Payment Summary</Text>
-                <View style={styles.rowBetween}>
-                    <Text style={styles.billLabel}>Item Total</Text>
-                    <Text style={styles.billValue}>₹{order.totalAmount?.toFixed(2)}</Text>
-                </View>
+                {order.breakdown ? (
+                    <>
+                        <View style={styles.rowBetween}>
+                            <Text style={styles.billLabel}>Item Total</Text>
+                            <Text style={styles.billValue}>₹{order.breakdown.itemTotal?.toFixed(2)}</Text>
+                        </View>
+                        <TouchableOpacity style={styles.rowBetween} onPress={() => setShowTaxBreakdown(!showTaxBreakdown)}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Text style={styles.billLabel}>GST (12%)</Text>
+                                <Ionicons name={showTaxBreakdown ? "chevron-up" : "chevron-down"} size={14} color="#666" style={{ marginLeft: 5 }} />
+                            </View>
+                            <Text style={styles.billValue}>₹{order.breakdown.gst?.toFixed(2)}</Text>
+                        </TouchableOpacity>
+
+                        {showTaxBreakdown && (
+                            <View style={{ paddingLeft: 15, marginBottom: 5 }}>
+                                <View style={styles.rowBetween}>
+                                    <Text style={styles.taxLabel}>CGST (6%)</Text>
+                                    <Text style={styles.taxValue}>₹{(order.breakdown.gst / 2).toFixed(2)}</Text>
+                                </View>
+                                <View style={styles.rowBetween}>
+                                    <Text style={styles.taxLabel}>SGST (6%)</Text>
+                                    <Text style={styles.taxValue}>₹{(order.breakdown.gst / 2).toFixed(2)}</Text>
+                                </View>
+                            </View>
+                        )}
+                        <View style={styles.rowBetween}>
+                            <Text style={styles.billLabel}>Delivery Fee</Text>
+                            <Text style={styles.billValue}>₹{order.breakdown.deliveryFee?.toFixed(2)}</Text>
+                        </View>
+                        <View style={styles.rowBetween}>
+                            <Text style={styles.billLabel}>Platform Fee</Text>
+                            <Text style={styles.billValue}>₹{order.breakdown.platformFee?.toFixed(2)}</Text>
+                        </View>
+                    </>
+                ) : (
+                    <View style={styles.rowBetween}>
+                        <Text style={styles.billLabel}>Total Amount</Text>
+                        <Text style={styles.billValue}>₹{order.totalAmount?.toFixed(2)}</Text>
+                    </View>
+                )}
                 {/* Note: In real app we store fee split in order doc. Assuming included or separate */}
                 <View style={[styles.rowBetween, { marginTop: 10, borderTopWidth: 1, borderColor: '#eee', paddingTop: 10 }]}>
                     <Text style={styles.totalLabel}>Grand Total</Text>
@@ -359,5 +413,19 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: '#888',
         textAlign: 'right'
+    },
+    etaText: {
+        marginTop: 5,
+        fontSize: 14,
+        color: '#ff6600',
+        fontWeight: '500'
+    },
+    taxLabel: {
+        fontSize: 12,
+        color: '#888'
+    },
+    taxValue: {
+        fontSize: 12,
+        color: '#666'
     }
 });

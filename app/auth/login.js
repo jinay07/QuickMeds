@@ -207,7 +207,6 @@ export default function Login() {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           bounces={false}
-          scrollEnabled={false}
         >
           {/* Spacer for Fixed Hero */}
           <View style={{ height: height * 0.38 }} />

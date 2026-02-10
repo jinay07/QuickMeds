@@ -5,7 +5,7 @@ export const VARIANCE_BUFFER_MIN = 5; // Window size
  * Formats a date object to a 12-hour time string (e.g. "2:30 PM")
  */
 export const formatTime = (date: Date): string => {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 };
 
 /**

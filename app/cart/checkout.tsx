@@ -34,10 +34,12 @@ export default function Checkout() {
     const [loading, setLoading] = useState(true);
     const [paymentMethod, setPaymentMethod] = useState('UPI'); // UPI, Card, COD
     const [userLoc, setUserLoc] = useState<any>(null); // To store user location for distance calc
+    const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+    const [showGSTBreakdown, setShowGSTBreakdown] = useState(false);
 
     // Fees
-    const DELIVERY_FEE = 40;
-    const PLATFORM_FEE = 5;
+    // CONSTANTS defined inside render to depend on groupedItems
+
 
     useEffect(() => {
         navigation.setOptions({
@@ -118,6 +120,8 @@ export default function Checkout() {
                 }
             }
             setCartItems(items);
+            // Select all by default
+            setSelectedItemIds(new Set(items.map(i => i.cartId)));
         } catch (e) {
             console.error('Error fetching checkout data:', e);
             Alert.alert('Error', 'Failed to load checkout details');
@@ -126,17 +130,40 @@ export default function Checkout() {
         }
     };
 
-    // Group items by Seller ID
-    const groupedItems = cartItems.reduce((acc, item) => {
+    // Filter items for calculation
+    const selectedItemsList = cartItems.filter(item => selectedItemIds.has(item.cartId));
+
+    // Group items by Seller for display
+    const groupedItems = cartItems.reduce((acc: any, item: any) => {
         const sellerId = item.sellerid || 'Unknown Seller';
         if (!acc[sellerId]) acc[sellerId] = [];
         acc[sellerId].push(item);
         return acc;
     }, {});
 
-    // Calculate Totals
-    const itemTotal = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    const grandTotal = itemTotal + DELIVERY_FEE + PLATFORM_FEE;
+    // For fee calculation, we only count sellers who have at least one selected item
+    const usedSellers = new Set(selectedItemsList.map(i => i.sellerid));
+    const numSellers = usedSellers.size || 0;
+
+    // Calculate Totals based on SELECTED items
+    const itemTotal = selectedItemsList.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+    const DELIVERY_FEE = 40 * numSellers;
+    const PLATFORM_FEE = selectedItemsList.length > 0 ? 5 : 0;
+    const GST_RATE = 0.12;
+
+    const gstAmount = itemTotal * GST_RATE;
+    const grandTotal = itemTotal + gstAmount + DELIVERY_FEE + PLATFORM_FEE;
+
+    const toggleSelection = (cartId: string) => {
+        const newSet = new Set(selectedItemIds);
+        if (newSet.has(cartId)) {
+            newSet.delete(cartId);
+        } else {
+            newSet.add(cartId);
+        }
+        setSelectedItemIds(newSet);
+    };
 
     const handlePay = () => {
         if (!selectedAddress) {
@@ -144,13 +171,31 @@ export default function Checkout() {
             return;
         }
 
+        if (selectedItemsList.length === 0) {
+            Alert.alert('No Items Selected', 'Please select at least one item to proceed.');
+            return;
+        }
+
+        // Group only selected items for order creation
+        const groupedSelectedItems = selectedItemsList.reduce((acc: any, item: any) => {
+            const sellerId = item.sellerid || 'Unknown Seller';
+            if (!acc[sellerId]) acc[sellerId] = [];
+            acc[sellerId].push(item);
+            return acc;
+        }, {});
+
         router.push({
             pathname: '/cart/payment',
             params: {
                 totalAmount: grandTotal,
-                items: JSON.stringify(cartItems),
+                items: JSON.stringify(selectedItemsList),
                 address: JSON.stringify(selectedAddress),
-                groupedItems: JSON.stringify(groupedItems)
+                groupedItems: JSON.stringify(groupedSelectedItems),
+                fees: JSON.stringify({
+                    deliveryFee: DELIVERY_FEE,
+                    platformFee: PLATFORM_FEE,
+                    gst: gstAmount
+                })
             }
         });
     };
@@ -158,14 +203,10 @@ export default function Checkout() {
     const getDeliveryTimeForGroup = (items: any[]) => {
         if (!items || items.length === 0) return 'Calculating...';
 
-        // Use first item's seller location (assuming same seller per group)
         const sellerLoc = items[0].sellerLocation;
-
-        // User location: Try selected address lat/lng if we had it (not in schema yet?), fallback to User Profile Location
-        // For now, let's use userLoc from profile if available.
         const userLocation = userLoc;
 
-        let distanceKm = 5; // Default fallback distance 5km
+        let distanceKm = 10; // Default fallback distance 10km as per requirement
         if (sellerLoc && userLocation) {
             const distMeters = getDistance(
                 { latitude: userLocation.latitude, longitude: userLocation.longitude },
@@ -176,7 +217,7 @@ export default function Checkout() {
 
         const travelTime = calculateTravelDuration(distanceKm);
         const window = calculateDeliveryWindow(travelTime);
-        return `Est. Delivery: ${window.formatted} (${travelTime + 3 + 2} mins)`; // Adding buffer visually
+        return `Est. Delivery: ${window.formatted} (${travelTime + 3 + 2} mins)`;
     };
 
     if (loading) {
@@ -237,7 +278,22 @@ export default function Checkout() {
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
                                         <Text style={styles.itemRef}>Qty: {item.quantity}</Text>
-                                        <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
+                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 6 }}>
+                                            <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
+                                            <TouchableOpacity
+                                                onPress={() => toggleSelection(item.cartId)}
+                                                style={{
+                                                    padding: 4,
+                                                    marginRight: Platform.OS === 'ios' ? 12 : 5
+                                                }}
+                                            >
+                                                <Ionicons
+                                                    name={selectedItemIds.has(item.cartId) ? "checkbox" : "square-outline"}
+                                                    size={22}
+                                                    color={Colors.light.primary}
+                                                />
+                                            </TouchableOpacity>
+                                        </View>
                                     </View>
                                 </View>
                             ))}
@@ -266,19 +322,58 @@ export default function Checkout() {
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Bill Details</Text>
                     <View style={styles.billRow}>
-                        <Text style={styles.billLabel}>Item Total</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.billLabel}>Item Total</Text>
+                        </View>
                         <Text style={styles.billValue}>₹{itemTotal.toFixed(2)}</Text>
                     </View>
+                    <TouchableOpacity
+                        style={styles.billRow}
+                        onPress={() => setShowGSTBreakdown(!showGSTBreakdown)}
+                        activeOpacity={0.7}
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Text style={styles.billLabel}>GST (12%) </Text>
+                            <Ionicons
+                                name={showGSTBreakdown ? "chevron-up" : "chevron-down"}
+                                size={14}
+                                color="#666"
+                            />
+                        </View>
+                        <Text style={styles.billValue}>₹{gstAmount.toFixed(2)}</Text>
+                    </TouchableOpacity>
+                    {showGSTBreakdown && (
+                        <View style={{ paddingLeft: 20, marginBottom: 10 }}>
+                            <View style={styles.billRow}>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.subBillLabel}>CGST (6%)</Text>
+                                </View>
+                                <Text style={styles.subBillValue}>₹{(gstAmount / 2).toFixed(2)}</Text>
+                            </View>
+                            <View style={styles.billRow}>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.subBillLabel}>SGST (6%)</Text>
+                                </View>
+                                <Text style={styles.subBillValue}>₹{(gstAmount / 2).toFixed(2)}</Text>
+                            </View>
+                        </View>
+                    )}
                     <View style={styles.billRow}>
-                        <Text style={styles.billLabel}>Delivery Fee</Text>
-                        <Text style={styles.billValue}>₹{DELIVERY_FEE}</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.billLabel}>Delivery Fee {numSellers > 1 ? `(${numSellers} items)` : ''}</Text>
+                        </View>
+                        <Text style={styles.billValue}>₹{DELIVERY_FEE.toFixed(2)}</Text>
                     </View>
                     <View style={styles.billRow}>
-                        <Text style={styles.billLabel}>Platform Fee</Text>
-                        <Text style={styles.billValue}>₹{PLATFORM_FEE}</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.billLabel}>Platform Fee</Text>
+                        </View>
+                        <Text style={styles.billValue}>₹{PLATFORM_FEE.toFixed(2)}</Text>
                     </View>
                     <View style={[styles.billRow, { borderTopWidth: 1, borderColor: '#eee', paddingTop: 10, marginTop: 5 }]}>
-                        <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>To Pay</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={[styles.billLabel, { fontWeight: 'bold' }]}>To Pay</Text>
+                        </View>
                         <Text style={[styles.billValue, { fontWeight: 'bold', fontSize: 18 }]}>₹{grandTotal.toFixed(2)}</Text>
                     </View>
                 </View>
@@ -434,20 +529,26 @@ const styles = StyleSheet.create({
     },
     paymentText: {
         fontSize: 15,
-        color: '#333'
+        color: '#333',
+        flex: 1, // Ensure it takes available space
+        flexWrap: 'wrap', // Wrap if needed
     },
     billRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginBottom: 8
+        marginBottom: 8,
+        alignItems: 'center'
     },
     billLabel: {
         color: '#666',
-        fontSize: 14
+        fontSize: 14,
     },
     billValue: {
         color: '#333',
-        fontSize: 14
+        fontSize: 14,
+        marginLeft: 10,
+        textAlign: 'right',
+        minWidth: 80
     },
     bottomBar: {
         position: 'absolute',
@@ -490,5 +591,16 @@ const styles = StyleSheet.create({
         color: '#fff',
         fontWeight: '600',
         fontSize: 16
+    },
+    subBillLabel: {
+        color: '#888',
+        fontSize: 12,
+    },
+    subBillValue: {
+        color: '#666',
+        fontSize: 12,
+        marginLeft: 10,
+        textAlign: 'right',
+        minWidth: 80
     }
 });

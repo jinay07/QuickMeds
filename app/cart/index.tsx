@@ -1,5 +1,6 @@
 import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator, Platform } from 'react-native';
 import React, { useState, useEffect } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRouter } from 'expo-router';
 import { collection, getDocs, doc, getDoc, deleteDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../config/FirebaseConfig';
@@ -11,6 +12,7 @@ import BackButton from '@/components/BackButton';
 const Cart = () => {
     const navigation = useNavigation();
     const router = useRouter();
+    const insets = useSafeAreaInsets();
     const [itemList, setitemList] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -255,10 +257,12 @@ const Cart = () => {
                 keyExtractor={(item, index) => (item?.CardId ? item.CardId : index.toString())}
                 refreshing={refreshing}
                 onRefresh={refresh}
-                ListFooterComponent={<View style={{ height: 10 }} />}
+                contentContainerStyle={{ paddingBottom: 150 }}
             />
-            <View style={styles.bottomContainer}>
-                <Text style={styles.totalText}>Total: ₹{total.toFixed(2)}</Text>
+            <View style={[styles.bottomContainer, { paddingBottom: insets.bottom + 15 }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingHorizontal: 20 }}>
+                    <Text style={styles.totalText}>Total: ₹{total.toFixed(2)}</Text>
+                </View>
                 <TouchableOpacity
                     style={[styles.orderButton, loading && styles.orderButtonDisabled]}
                     onPress={() => router.push('/cart/checkout')}
@@ -302,26 +306,35 @@ const styles = StyleSheet.create({
         backgroundColor: 'white',
     },
     bottomContainer: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
         backgroundColor: 'white',
-        borderTopWidth: 0.7,
-        borderTopColor: Colors.light.grey,
+        borderTopWidth: 1,
+        borderTopColor: '#eee',
+        paddingTop: 15,
+        elevation: 10,
+        shadowColor: "#000",
+        shadowOffset: {
+            width: 0,
+            height: -3,
+        },
+        shadowOpacity: 0.1,
+        shadowRadius: 3,
     },
     totalText: {
-        marginStart: 20,
-        marginTop: 10,
         fontSize: 18,
         fontFamily: 'sora_sbold',
+        color: '#333'
     },
     orderButton: {
         backgroundColor: Colors.light.primary,
-        padding: 10,
-        marginTop: 10,
-        marginBottom: 25,
+        paddingVertical: 12, // matched with payButton
         marginHorizontal: 20,
-        borderRadius: 10,
+        borderRadius: 8, // matched with payButton
         alignItems: 'center',
-        minHeight: 45, // Add fixed height to prevent layout shifts during loading
-        justifyContent: 'center', // Center the text/spinner vertically
+        justifyContent: 'center',
     },
     orderButtonDisabled: {
         backgroundColor: '#aaaaaa', // Light gray color when disabled

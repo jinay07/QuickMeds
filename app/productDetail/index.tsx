@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View, FlatList, Image, TouchableOpacity, Alert, ScrollView, ActivityIndicator, Pressable, Platform } from 'react-native';
 import React, { useEffect, useState, useCallback } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Colors } from '@/constants/Colors';
 import Quantity from '@/components/Quantity';
@@ -30,6 +31,7 @@ const ProductDetail = () => {
   const [quantity, setQuantity] = useState(1);
   const navigation = useNavigation();
   const { currentUser } = useAuth();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [selectedSeller, setSelectedSeller] = useState<Seller | null>(null);
   const [userCoordinates, setUserCoordinates] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -228,7 +230,7 @@ const ProductDetail = () => {
         const coords = await fetchUserCoordinates();
         let sellers = await fetchSellersForProduct(id);
 
-        // Filter sellers by radius (5-7km)
+        // Filter sellers by radius (10km)
         if (coords) {
           sellers = sellers.filter(seller => {
             if (!seller.geoPoint) return false;
@@ -237,7 +239,7 @@ const ProductDetail = () => {
               coords,
               { latitude: seller.geoPoint.latitude, longitude: seller.geoPoint.longitude }
             ) / 1000;
-            return distance <= 7; // 7km radius
+            return distance <= 10; // 10km radius
           });
         }
 
@@ -284,7 +286,7 @@ const ProductDetail = () => {
       const cartSnapshot = await getDocs(collection(db, 'Users', currentUser.uid, 'Cart'));
       const existingCartItem = cartSnapshot.docs.find((docSnap) => {
         const data = docSnap.data();
-        return data.id === id;
+        return data.id === id && data.sellerid === selectedSeller?.sellerId;
       });
 
       if (existingCartItem) {
@@ -336,112 +338,116 @@ const ProductDetail = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.mainWrapper}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 100 }}>
         <Image source={{ uri: image as string }} style={styles.image} />
-        <View style={styles.headerRow}>
-          <Text style={styles.name}>{name}</Text>
-        </View>
-        <Text style={styles.name_company}>by {String(company).replace(';', '')}</Text>
-        <View style={styles.price_quantity_cont}>
-          {seller.length === 0 || !selectedSeller ? (
-            <Text style={styles.priceNotAvail}>out of stock</Text>
-          ) : (
-            <Text style={styles.price}>
-              ₹{formatPrice(selectedSeller?.price)}{' '}
-              {mrp &&
-                selectedSeller?.price &&
-                parseFloat(discountPercentage) > 0 && (
-                  <Text style={styles.crossedMRP}>
-                    {"MRP: " + formatPrice(parseFloat(mrp as string))}
+        <View style={styles.contentContainer}>
+          <View style={styles.headerRow}>
+            <Text style={styles.name}>{name}</Text>
+          </View>
+          <Text style={styles.name_company}>by {String(company).replace(';', '')}</Text>
+          <View style={styles.price_quantity_cont}>
+            {seller.length === 0 || !selectedSeller ? (
+              <Text style={styles.priceNotAvail}>out of stock</Text>
+            ) : (
+              <Text style={styles.price}>
+                ₹{formatPrice(selectedSeller?.price)}{' '}
+                {mrp &&
+                  selectedSeller?.price &&
+                  parseFloat(discountPercentage) > 0 && (
+                    <Text style={styles.crossedMRP}>
+                      {"MRP: " + formatPrice(parseFloat(mrp as string))}
+                    </Text>
+                  )}
+                {parseFloat(discountPercentage) > 0 && (
+                  <Text style={styles.discount}>
+                    {' ▼'}
+                    {discountPercentage}%
                   </Text>
                 )}
-              {parseFloat(discountPercentage) > 0 && (
-                <Text style={styles.discount}>
-                  {' ▼'}
-                  {discountPercentage}%
-                </Text>
-              )}
-            </Text>
-          )}
-          <Quantity count={quantity} onCountChange={setQuantity} />
-        </View>
+              </Text>
+            )}
+            <Quantity count={quantity} onCountChange={setQuantity} />
+          </View>
 
-        <View style={styles.about_cont}>
-          <Text style={styles.about_head}>About</Text>
-          <Text style={styles.about_txt}>{des}</Text>
-        </View>
+          <View style={styles.about_cont}>
+            <Text style={styles.about_head}>About</Text>
+            <Text style={styles.about_txt}>{des}</Text>
+          </View>
 
-        <View style={styles.sellers_container}>
-          <Text style={styles.sellers_head}>Available Sellers</Text>
+          <View style={styles.sellers_container}>
+            <Text style={styles.sellers_head}>Available Sellers</Text>
 
-          <FlatList
-            data={seller}
-            renderItem={({ item }) => {
-              const distance = calculateDistance(item.geoPoint);
-              return (
-                <TouchableOpacity
-                  style={[
-                    styles.seller_block,
-                    selectedSeller?.sellerId === item?.sellerId && styles.selected_seller,
-                  ]}
-                  onPress={() => setSelectedSeller(item)}
-                >
-                  <View style={styles.seller_row}>
-                    <Text style={styles.seller_name} numberOfLines={1}>{item.name}</Text>
-                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                      <Text style={styles.seller_price} numberOfLines={1}>
-                        ₹{formatPrice(item?.price)}{' '}
-                        {mrp &&
-                          typeof mrp === 'string' &&
-                          (item?.price / parseFloat(mrp)) * 100 > 0 && (
-                            <Text style={styles.crossedMRP}>
-                              {formatPrice(parseFloat(mrp))}
-                            </Text>
-                          )}
-                        {mrp &&
-                          typeof mrp === 'string' &&
-                          (item?.price / parseFloat(mrp)) * 100 > 0 && (
-                            <Text style={styles.discount}>
-                              {' ▼'}
-                              {((1 - item?.price / parseFloat(mrp)) * 100).toFixed(0)}%
-                            </Text>
-                          )}
+            <FlatList
+              data={seller}
+              renderItem={({ item }) => {
+                const distance = calculateDistance(item.geoPoint);
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.seller_block,
+                      selectedSeller?.sellerId === item?.sellerId && styles.selected_seller,
+                    ]}
+                    onPress={() => setSelectedSeller(item)}
+                  >
+                    <View style={styles.seller_row}>
+                      <Text style={styles.seller_name} numberOfLines={1}>{item.name}</Text>
+                      <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                        <Text style={styles.seller_price} numberOfLines={1}>
+                          ₹{formatPrice(item?.price)}{' '}
+                          {mrp &&
+                            typeof mrp === 'string' &&
+                            (item?.price / parseFloat(mrp)) * 100 > 0 && (
+                              <Text style={styles.crossedMRP}>
+                                {formatPrice(parseFloat(mrp))}
+                              </Text>
+                            )}
+                          {mrp &&
+                            typeof mrp === 'string' &&
+                            (item?.price / parseFloat(mrp)) * 100 > 0 && (
+                              <Text style={styles.discount}>
+                                {' ▼'}
+                                {((1 - item?.price / parseFloat(mrp)) * 100).toFixed(0)}%
+                              </Text>
+                            )}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.seller_row}>
+                      <Text style={styles.seller_detail}>
+                        Distance:{' '}
+                        {distance !== null
+                          ? distance.toFixed(2) + ' km'
+                          : 'Calculating...'}
+                      </Text>
+                      <Text style={styles.seller_detail}>
+                        Est. Delivery Time:{' '}
+                        {distance !== null
+                          ? `${calculateEstimatedDeliveryTime(distance)} min`
+                          : 'Calculating...'}
                       </Text>
                     </View>
-                  </View>
-                  <View style={styles.seller_row}>
-                    <Text style={styles.seller_detail}>
-                      Distance:{' '}
-                      {distance !== null
-                        ? distance.toFixed(2) + ' km'
-                        : 'Calculating...'}
-                    </Text>
-                    <Text style={styles.seller_detail}>
-                      Est. Delivery Time:{' '}
-                      {distance !== null
-                        ? `${calculateEstimatedDeliveryTime(distance)} min`
-                        : 'Calculating...'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            }}
-            keyExtractor={(item) => item.sellerId}
-            scrollEnabled={false}
-          />
+                  </TouchableOpacity>
+                );
+              }}
+              keyExtractor={(item) => item.sellerId}
+              scrollEnabled={false}
+            />
+          </View>
         </View>
-      </ScrollView>
+      </ScrollView >
 
-      {selectedSeller && selectedSeller.sellerId ? (
-        <TouchableOpacity style={styles.button} onPress={add2cart}>
-          <Text style={styles.buttonText}>Add to Cart</Text>
-        </TouchableOpacity>
-      ) : (
-        <Pressable style={styles.buttondisabled}>
-          <Text style={styles.buttonText}>Add to Cart</Text>
-        </Pressable>
-      )}
-    </View>
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}>
+        {selectedSeller && selectedSeller.sellerId ? (
+          <TouchableOpacity style={styles.button} onPress={add2cart}>
+            <Text style={styles.buttonText}>Add to Cart</Text>
+          </TouchableOpacity>
+        ) : (
+          <Pressable style={styles.buttondisabled}>
+            <Text style={styles.buttonText}>Add to Cart</Text>
+          </Pressable>
+        )}
+      </View>
+    </View >
   );
 };
 
@@ -465,10 +471,9 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: 'white',
     flex: 1,
-    justifyContent: 'space-between',
   },
   mainWrapper: {
-    padding: 20,
+    // padding: 20, // Moved to ScrollView contentContainer for paddingBottom support
   },
   image: {
     alignSelf: 'center',
@@ -477,6 +482,10 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     marginVertical: 30,
     marginTop: 10,
+  },
+  contentContainer: { // New wrapper for internal padding
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   name: {
     fontFamily: 'sora_sbold',
@@ -562,24 +571,43 @@ const styles = StyleSheet.create({
   },
   seller_detail: {
     fontFamily: 'sora',
-    fontSize: 14,
+    fontSize: Platform.OS === 'android' ? 12 : 14,
     color: '#666',
+    flex: 1,
+    flexWrap: 'wrap',
   },
   button: {
     backgroundColor: Colors.light.primary,
-    padding: 10,
+    padding: 15,
     borderRadius: 10,
-    marginTop: 10,
-    marginBottom: 25,
-    marginHorizontal: 20,
+    width: '100%',
+    alignItems: 'center',
   },
   buttondisabled: {
     backgroundColor: Colors.light.grey2,
-    padding: 10,
+    padding: 15,
     borderRadius: 10,
-    marginTop: 10,
-    marginBottom: 25,
-    marginHorizontal: 20,
+    width: '100%',
+    alignItems: 'center',
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#fff',
+    paddingHorizontal: 20,
+    paddingTop: 15,
+    borderTopWidth: 1,
+    borderTopColor: '#eee',
+    elevation: 10,
+    shadowColor: "#000",
+    shadowOffset: {
+      width: 0,
+      height: -3,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
   },
   buttonText: {
     color: '#fff',

@@ -9,24 +9,44 @@ import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import BackButton from '@/components/BackButton';
 import { Ionicons } from '@expo/vector-icons';
+import { formatTime } from '../../utils/delivery';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const STATUS_FLOW = [
-    { status: 'Order Placed', time: 0 },
-    { status: 'Confirmed by Store', time: 10000 }, // 10s
-    { status: 'Packed', time: 30000 },            // 30s
-    { status: 'Dispatched', time: 60000 },        // 1m
-    { status: 'Out for Delivery', time: 120000 }, // 2m
-    { status: 'Delivered', time: 240000 }         // 4m
-];
+const getStatusForTime = (createdAtMs: number, estimatedDeliveryMs?: number) => {
+    const now = Date.now();
+    const elapsed = now - createdAtMs;
 
-const getStatusForTime = (createdAtMs: number) => {
-    const elapsed = Date.now() - createdAtMs;
-    // Find the last status that matches the elapsed time
-    for (let i = STATUS_FLOW.length - 1; i >= 0; i--) {
-        if (elapsed >= STATUS_FLOW[i].time) {
-            return STATUS_FLOW[i].status;
+    // If we have an estimated delivery time, use it for proportions
+    if (estimatedDeliveryMs) {
+        const totalDuration = estimatedDeliveryMs - createdAtMs;
+        // Adjusted timing for more realistic progression:
+        // Order Placed -> Confirmed by Store: 5% (quick)
+        // Confirmed by Store -> Packed: 20% (medium)
+        // Packed -> Dispatched: 35% (a little less than medium)
+        // Dispatched -> Out for Delivery: 60% (a little less than medium)
+        // Out for Delivery -> Delivered: 100% (more time for actual delivery)
+        if (elapsed >= totalDuration) return 'Delivered';
+        if (elapsed >= totalDuration * 0.60) return 'Out for Delivery';
+        if (elapsed >= totalDuration * 0.35) return 'Dispatched';
+        if (elapsed >= totalDuration * 0.20) return 'Packed';
+        if (elapsed >= totalDuration * 0.05) return 'Confirmed by Store';
+        return 'Order Placed';
+    }
+
+    // Fallback to static times if no estimate
+    const flow = [
+        { status: 'Order Placed', time: 0 },
+        { status: 'Confirmed by Store', time: 10000 },
+        { status: 'Packed', time: 30000 },
+        { status: 'Dispatched', time: 60000 },
+        { status: 'Out for Delivery', time: 120000 },
+        { status: 'Delivered', time: 240000 }
+    ];
+
+    for (let i = flow.length - 1; i >= 0; i--) {
+        if (elapsed >= flow[i].time) {
+            return flow[i].status;
         }
     }
     return 'Order Placed';
@@ -71,18 +91,19 @@ export default function Orders() {
                 const createdAt = data.createdAt?.toDate ? data.createdAt.toDate().getTime() :
                     (data.createdAt instanceof Date ? data.createdAt.getTime() : new Date(data.createdAt).getTime());
 
-                // Calculate status for display ONLY (don't write to DB here to avoid conflicts)
-                const computedStatus = getStatusForTime(createdAt);
-                // Use computed status if it's "ahead" of stored status, otherwise use stored (e.g. if we delivered manually)
-                // Actually, just showing computed status logic based on time is cleaner for this simulation.
-                // We'll prioritize the computed status if stored status is not 'Delivered'.
+                const estimatedDelivery = data.estimatedDelivery?.toDate ? data.estimatedDelivery.toDate().getTime() :
+                    (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : null);
+
+                // Calculate status for display
+                const computedStatus = getStatusForTime(createdAt, estimatedDelivery);
                 const displayStatus = (data.status === 'Delivered') ? 'Delivered' : computedStatus;
 
                 return {
                     id: d.id,
                     ...data,
                     status: displayStatus,
-                    createdAt: createdAt
+                    createdAt: createdAt,
+                    estimatedDelivery: estimatedDelivery
                 };
             });
 
@@ -129,8 +150,9 @@ export default function Orders() {
 
     const renderOrderItem = ({ item }: { item: any }) => {
         // Calculate progress for stepper
-        const currentStatusIndex = STATUS_FLOW.findIndex(s => s.status === item.status);
-        const progress = (currentStatusIndex / (STATUS_FLOW.length - 1));
+        const orderStatuses = ['Order Placed', 'Confirmed by Store', 'Packed', 'Dispatched', 'Out for Delivery', 'Delivered'];
+        const currentStatusIndex = orderStatuses.indexOf(item.status);
+        const progress = Math.max(0, currentStatusIndex / (orderStatuses.length - 1));
 
         return (
             <TouchableOpacity
@@ -142,8 +164,8 @@ export default function Orders() {
             >
                 {/* Header */}
                 <View style={styles.cardHeader}>
-                    <View>
-                        <Text style={styles.sellerName}>Seller: {item.sellerId}</Text>
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                        <Text style={styles.sellerName} numberOfLines={1} ellipsizeMode="tail">Seller: {item.sellerId}</Text>
                         <Text style={styles.orderId}>Order #{item.orderId || item.id.slice(0, 6)}</Text>
                     </View>
                     <View style={styles.statusBadge}>
@@ -171,11 +193,11 @@ export default function Orders() {
                 <View style={styles.cardFooter}>
                     <View>
                         <Text style={styles.dateText}>
-                            {new Date(item.createdAt).toLocaleDateString()} at {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(item.createdAt).toLocaleDateString()} at {formatTime(new Date(item.createdAt))}
                         </Text>
                         {item.estimatedDelivery && item.status !== 'Delivered' && (
                             <Text style={styles.etaText}>
-                                ETA: {new Date(item.estimatedDelivery).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                ETA: {formatTime(new Date(item.estimatedDelivery))}
                             </Text>
                         )}
                     </View>
@@ -200,7 +222,7 @@ export default function Orders() {
                 data={orders}
                 renderItem={renderOrderItem}
                 keyExtractor={item => item.id}
-                contentContainerStyle={styles.listContent}
+                contentContainerStyle={[styles.listContent, orders.length === 0 && { flex: 1, justifyContent: 'center' }]}
                 refreshing={refreshing}
                 onRefresh={handleRefresh}
                 ListEmptyComponent={
@@ -317,8 +339,10 @@ const styles = StyleSheet.create({
         borderRadius: 2
     },
     emptyContainer: {
+        flex: 1,
+        justifyContent: 'center',
         alignItems: 'center',
-        marginTop: 50
+        marginTop: 0 // Remove top margin as we center vertically
     },
     emptyText: {
         marginTop: 10,
