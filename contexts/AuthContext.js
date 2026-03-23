@@ -22,7 +22,7 @@ export function AuthProvider({ children }) {
   const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  async function signUp(email, password, name, mobile) {
+  async function signup(email, password, name, mobile) {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
@@ -154,7 +154,7 @@ export function AuthProvider({ children }) {
     currentUser,
     userData,
     login,
-    signUp,
+    signup,
     signOutUser,
     resetPassword,
     loginWithGoogle,
