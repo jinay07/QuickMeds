@@ -9,8 +9,10 @@ import {
   Alert,
   Platform,
   Dimensions,
-  KeyboardAvoidingView
+  KeyboardAvoidingView,
+  Keyboard
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useNavigation } from 'expo-router';
 import { getFirestore, doc, setDoc, getDoc } from 'firebase/firestore';
 import { useAuth } from '@/contexts/AuthContext';
@@ -33,6 +35,7 @@ export default function EditProfileScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const { currentUser } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -89,6 +92,24 @@ export default function EditProfileScreen() {
     });
   }, [navigation]);
 
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   const validateName = () => {
     const regex = /^[a-zA-Z ]+$/;
     if (!regex.test(name)) {
@@ -138,11 +159,14 @@ export default function EditProfileScreen() {
   return (
     <View style={styles.safeArea}>
       <KeyboardAvoidingView
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
       >
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Name</Text>
@@ -183,7 +207,15 @@ export default function EditProfileScreen() {
 
         </ScrollView>
 
-        <View style={styles.footer}>
+        <View
+          style={[
+            styles.footer,
+            {
+              marginBottom: Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + 6 : 0,
+              paddingBottom: Platform.OS === 'ios' ? insets.bottom + 10 : Math.max(insets.bottom, 10),
+            }
+          ]}
+        >
           <TouchableOpacity style={styles.saveButton} onPress={saveChanges}>
             <Text style={styles.saveButtonText}>Save</Text>
           </TouchableOpacity>

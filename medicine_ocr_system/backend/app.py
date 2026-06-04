@@ -1,0 +1,239 @@
+# =========================
+# app.py
+# =========================
+
+import sys
+import os
+
+sys.path.insert(
+    0,
+    os.path.dirname(os.path.abspath(__file__))
+)
+
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+
+from ocr_engine import get_ocr_engine
+from text_cleaner import clean_text
+from fuzzy_matcher import fuzzy_matcher
+from firebase_service import search_medicine_firebase, get_user_chat_context
+from ai_service import ai_fallback_correction, get_chat_response
+
+app = Flask(__name__)
+CORS(app)
+
+
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({
+        "status":  "ok",
+        "message": "Medicine OCR API running"
+    })
+
+
+@app.route('/scan-medicine', methods=['POST'])
+def scan_medicine():
+
+    # =========================
+    # IMAGE VALIDATION
+    # =========================
+    if 'image' not in request.files:
+        return jsonify({
+            "success": False,
+            "message": "No image uploaded"
+        }), 400
+
+    file = request.files['image']
+
+    if file.filename == '':
+        return jsonify({
+            "success": False,
+            "message": "Empty image filename"
+        }), 400
+
+    image_bytes = file.read()
+
+    # =========================
+    # OCR
+    # =========================
+    try:
+        engine      = get_ocr_engine()
+        ocr_output  = engine.extract_text(image_bytes)
+        raw_results = ocr_output["results"]
+        image_dims  = ocr_output["dimensions"]
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "message": f"OCR failed: {str(e)}"
+        }), 500
+
+    # =========================
+    # NO TEXT DETECTED
+    # =========================
+    if not raw_results:
+        return jsonify({
+            "success": False,
+            "message": "No text detected"
+        })
+
+    # =========================
+    # RAW TEXT  (for display)
+    # =========================
+    raw_text = " ".join(item["text"] for item in raw_results)
+
+    # =========================
+    # CLEAN / FILTER OCR OUTPUT
+    # =========================
+    cleaned_chunks = clean_text(raw_results, image_dims, min_confidence=0.40)
+
+    print("\n========== CLEANED ==========")
+    for c in cleaned_chunks:
+        print(f"  [{c['rank_score']:.2f}] {c['text']}")
+
+    # =========================
+    # ALL TOKENS WERE NOISE
+    # =========================
+    if not cleaned_chunks:
+        return jsonify({
+            "success":      False,
+            "ocr_text":     raw_text,
+            "medicine_found": False,
+            "message":      "OCR output too noisy — could not extract medicine name"
+        })
+
+    # =========================
+    # MULTI-STRATEGY MATCHING
+    # =========================
+    match_result = fuzzy_matcher.match(cleaned_chunks)
+
+    # =========================
+    # AI FALLBACK / FIREBASE LOOKUP
+    # =========================
+    firebase_data = None
+    ai_corrected = False
+
+    # Extract match properties if available
+    match_type     = match_result["match_type"] if match_result else "none"
+    corrected_name = match_result["corrected_name"] if match_result else ""
+    score          = match_result["score"] if match_result else 0
+    details        = match_result["details"] if match_result else {}
+    suggestions    = match_result.get("suggestions", []) if match_result else []
+
+    if match_type in ("exact", "fuzzy") and score >= 85:
+        # High confidence, trust RapidFuzz CSV matching, look up in Firebase using CSV match
+        firebase_data = search_medicine_firebase(corrected_name)
+    else:
+        # Low confidence or no match -> Trigger Gemini Fallback
+        top_3_texts = [c["text"] for c in cleaned_chunks[:3]]
+        fallback_name = ai_fallback_correction(top_3_texts)
+        
+        if fallback_name:
+            ai_corrected = True
+            corrected_name = fallback_name
+            # Direct Firebase lookup using Gemini's output
+            firebase_data = search_medicine_firebase(fallback_name)
+
+    # =========================
+    # PRIORITY: Firebase > CSV
+    # =========================
+    if firebase_data:
+        medicine = firebase_data
+        source   = "firebase"
+    else:
+        medicine = {
+            "name":         details.get("name",         ""),
+            "generic":      details.get("generic",      ""),
+            "manufacturer": details.get("manufacturer", ""),
+            "uses":         details.get("uses",         ""),
+        }
+        source = "csv"
+
+    # =========================
+    # TIERED RESPONSE
+    # Exact   → medicine_found = True,  direct result
+    # Fuzzy   → medicine_found = True,  + "did_you_mean" flag + suggestions
+    # Suggest → medicine_found = False, only suggestions list
+    # =========================
+
+    if match_type == "exact" and score >= 85 and not ai_corrected:
+        return jsonify({
+            "success":        True,
+            "match_type":     "exact",
+            "ocr_text":       raw_text,
+            "corrected_text": corrected_name,
+            "confidence":     score,
+            "medicine_found": True,
+            "source":         source,
+            "ai_fallback":    False,
+            "medicine":       medicine,
+            "suggestions":    suggestions,
+        })
+
+    elif (match_type == "fuzzy" and score >= 85) or (ai_corrected and firebase_data):
+        return jsonify({
+            "success":        True,
+            "match_type":     "ai_fallback" if ai_corrected else "fuzzy",
+            "did_you_mean":   not ai_corrected,
+            "ocr_text":       raw_text,
+            "corrected_text": corrected_name,
+            "confidence":     score if not ai_corrected else 95, # High confidence if AI and Firebase matched
+            "medicine_found": True,
+            "source":         source,
+            "ai_fallback":    ai_corrected,
+            "medicine":       medicine,
+            "suggestions":    suggestions,
+        })
+
+    else:   # "suggestions" — low confidence and AI fallback failed/didn't find anything
+        return jsonify({
+            "success":        False,
+            "match_type":     "suggestions",
+            "ocr_text":       raw_text,
+            "corrected_text": corrected_name,   # still pass best guess for search
+            "confidence":     score,
+            "medicine_found": False,
+            "ai_fallback":    ai_corrected,
+            "message":        "Low confidence — showing closest matches",
+            "suggestions":    suggestions,
+        })
+
+
+@app.route('/help-chat', methods=['POST'])
+def help_chat():
+    """
+    POST /help-chat
+    Accepts user message, chat history and userId. Returns AI reply.
+    """
+    try:
+        data = request.get_json(silent=True) or {}
+        message = data.get("message")
+        history = data.get("history")
+        user_id = data.get("userId")
+        
+        # Validation
+        if not message or not user_id:
+            return jsonify({"error": "message and userId are required"}), 400
+            
+        if history is None:
+            history = []
+            
+        # 1. Fetch user orders context
+        user_context = get_user_chat_context(user_id)
+        
+        # 2. Get Gemini response
+        reply = get_chat_response(message, history, user_context)
+        
+        return jsonify({"reply": reply})
+
+    except Exception as e:
+        print(f"[CORS Chat Endpoint Error]: {str(e)}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+if __name__ == "__main__":
+    print("Starting Medicine OCR API...")
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=False
+    )

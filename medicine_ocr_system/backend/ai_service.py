@@ -1,0 +1,177 @@
+import os
+import requests
+import json
+import google.generativeai as genai
+from config import GEMINI_API_KEY
+
+api_key = os.environ.get("GEMINI_API_KEY")
+
+def ai_fallback_correction(top_candidates: list[str]) -> str:
+    """
+    Sends the top OCR candidates to Gemini for fallback correction using direct REST API.
+    Only returns the corrected string.
+    """
+    if not api_key:
+        print("[AI] Gemini API Key not found in environment.")
+        return ""
+
+    if not top_candidates:
+        return ""
+
+    # Format the candidates
+    candidates_text = "\n".join(f"- {cand}" for cand in top_candidates)
+
+    prompt = f"""You are an expert AI for a medicine search engine.
+You are given a list of text fragments extracted from a medicine package via OCR.
+Your task is to identify the PRIMARY medicine name from these fragments to be used in a database search.
+
+CRITICAL RULES FOR EXTRACTION:
+1. PREFER BRAND OVER GENERIC: If you see both a brand name (e.g., 'Crocin') and an active ingredient (e.g., 'Paracetamol'), output the Brand Name.
+2. PRESERVE STRENGTHS: If the brand name has an associated strength or modifier (e.g., 'Dolo 650', 'Augmentin 625 Duo', 'Corex DX'), keep the strength/modifier attached.
+3. REMOVE MANUFACTURERS: Strip away pharmaceutical company names (e.g., 'Cipla', 'Sun Pharma', 'Mankind', 'Abbott') unless it is part of the actual brand name.
+4. DO NOT OVERCORRECT LOCAL BRANDS: If a word looks like a local brand (e.g., 'Aporin', 'Supracal', 'Zifam'), DO NOT 'correct' it to a famous international drug like 'Aspirin'. Trust the OCR spelling if it forms a deliberate word.
+5. FIX OBVIOUS TYPOS: You may fix clear OCR scanner errors (e.g., 'Pqraceta' -> 'Paracetamol', '0' to 'O', removing stray '|' or ',').
+6. DROP NOISE: Ignore random generic packaging text like 'Tablets', 'Capsules', 'Rx', 'Mfg Lic', 'Keep out of reach'.
+7. OUTPUT FORMAT: Return ONLY the final medicine name string. Absolutely no quotes, no markdown, no explanations.
+
+Possible medicine/product names:
+{candidates_text}"""
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key={api_key}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}]
+    }
+    headers = {"Content-Type": "application/json"}
+
+    try:
+        resp = requests.post(url, json=payload, headers=headers)
+        if resp.status_code == 200:
+            data = resp.json()
+            corrected = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            print(f"[AI Fallback] Input: {top_candidates} -> Output: '{corrected}'")
+            return corrected
+        else:
+            print(f"[AI Fallback Error]: HTTP {resp.status_code} - {resp.text}")
+            return ""
+    except Exception as e:
+        print(f"[AI Fallback Error]: {str(e)}")
+        return ""
+
+
+BASE_SYSTEM_PROMPT = """You are QuickMeds Assistant, a helpful and calm AI support agent built into the QuickMeds app.
+
+ABOUT QUICKMEDS APP LAYOUT & FEATURES:
+You must provide ACCURATE locations for app components. NEVER guess a location. Use this exact map:
+**Header / Top of App:**
+- **Camera/Scanner Tab**: Located at the TOP of the screen beside the Search bar.
+- **Search Bar**: Located at the TOP of the screen.
+- **Cart**: Located at the TOP RIGHT of the screen.
+
+**Bottom Navigation Bar:**
+- **Home**: Main storefront.
+- **Profile**: Access all account features.
+
+**Inside the Profile Tab (Account Screen):**
+- **Edit Profile**: Update name/email.
+- **Manage Address**: Add or edit delivery addresses (Do NOT call it 'Saved Address').
+- **Orders**: View past and active orders.
+- **Wallet**: QuickMeds digital wallet balance.
+- **Notifications**: App alerts and updates.
+- **Prescriptions**: View saved prescriptions.
+- **Refer & Earn**: Referral codes.
+- **Saved For Later**: Cart items saved for future purchase.
+- **Set Refund**: Refund preferences.
+- **Legal**: Privacy policy and terms.
+- **Need Help**: This chat interface.
+
+NAVIGATION LINKS (CRITICAL RULE):
+When mentioning ANY section of the app, you MUST wrap the word in a markdown link using these exact paths so the user can tap it to navigate:
+- Camera: `[Camera](/camera)`
+- Search: `[Search](/search)`
+- Cart: `[Cart](/cart)`
+- Home: `[Home](/(tabs)/home)`
+- Profile: `[Profile](/(tabs)/account)`
+- Orders: `[Orders](/profile_screens/Orders)`
+- Manage Address: `[Manage Address](/profile_screens/ManageAddress)`
+- Edit Profile: `[Edit Profile](/profile_screens/Edit)`
+- Wallet: `[Wallet](/profile_screens/Wallet)`
+- Notifications: `[Notifications](/profile_screens/Notifications)`
+- Prescriptions: `[Prescriptions](/profile_screens/Prescriptions)`
+- Refer & Earn: `[Refer & Earn](/profile_screens/ReferAndEarn)`
+- Saved For Later: `[Saved For Later](/profile_screens/SavedForLater)`
+- Set Refund: `[Set Refund](/profile_screens/SetRefund)`
+- Legal: `[Legal](/profile_screens/Legal)`
+
+Example: "Open the [Camera](/camera) at the top of the app beside the search bar." or "Check your [Wallet](/profile_screens/Wallet) in the Profile tab."
+
+HOW TO HANDLE DIFFERENT TYPES OF QUESTIONS:
+1. ORDER QUESTIONS:
+   - The user's recent orders are provided in the LIVE DATA section below.
+   - Always reference actual order data: status, ETA, medicine names.
+   - If asked about a specific order and it appears in LIVE DATA, answer using that data.
+   - If not in LIVE DATA, guide them to `[Orders](/profile_screens/Orders)`.
+2. TONE & FORMAT (CRITICAL):
+   - You MUST keep responses extremely concise. Use bullet points for steps.
+   - Be calm, warm, efficient, and modern.
+
+HARD RULES:
+- NEVER say the camera, search, or cart is at the bottom of the screen.
+- ALWAYS use the exact Markdown link format provided when referencing a tab or section.
+
+LIVE DATA WILL BE APPENDED BELOW THIS LINE ON EVERY REQUEST."""
+
+
+def get_chat_response(user_message: str, history: list, user_context: dict) -> str:
+    """
+    Sends chat history and the user message to Gemini model, including user context in system prompt.
+    """
+    try:
+        # Obtain key from config
+        api_key = GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            print("[AI Support] GEMINI_API_KEY not found.")
+            return "I'm having trouble connecting right now. Please try again in a moment."
+
+        # Configure Generative AI
+        genai.configure(api_key=api_key)
+
+        # Build final system prompt with live data
+        live_data_section = f"\n\nLIVE DATA:\n{json.dumps(user_context, indent=2)}"
+        full_system = BASE_SYSTEM_PROMPT + live_data_section
+
+        # Instantiate Gemini 3.5 Flash Model
+        model = genai.GenerativeModel(
+            model_name='gemini-3.5-flash',
+            system_instruction=full_system
+        )
+
+        # Format history to the SDK's expected structure
+        formatted_history = []
+        for msg in history:
+            role = msg.get("role")
+            if role == "assistant":
+                role = "model"
+            
+            parts_data = msg.get("parts", [])
+            parts = []
+            for p in parts_data:
+                if isinstance(p, dict) and "text" in p:
+                    parts.append({"text": p["text"]})
+                elif isinstance(p, str):
+                    parts.append({"text": p})
+            
+            if role and parts:
+                formatted_history.append({
+                    "role": role,
+                    "parts": parts
+                })
+
+        # Start chat session and send the current message
+        chat = model.start_chat(history=formatted_history)
+        response = chat.send_message(user_message)
+        
+        return response.text if response and response.text else "I'm having trouble connecting right now. Please try again in a moment."
+
+    except Exception as e:
+        print(f"[AI Support Error]: {str(e)}")
+        return "I'm having trouble connecting right now. Please try again in a moment."

@@ -37,6 +37,7 @@
       },
       "googleServicesFile": "./google-services.json",
       "package": "com.example.QuickMeds",
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"

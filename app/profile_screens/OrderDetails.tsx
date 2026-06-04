@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity, Platform } from 'react-native';
 import React, { useEffect, useState } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Colors } from '@/constants/Colors';
@@ -123,9 +123,11 @@ export default function OrderDetails() {
         <ScrollView style={styles.container}>
             {/* Header Info */}
             <View style={styles.section}>
-                <View style={styles.rowBetween}>
+                <View style={styles.rowWrap}>
                     <Text style={styles.orderId}>Order #{order.orderId || (order.id ? order.id.slice(0, 6) : 'Wait...')}</Text>
-                    <Text style={styles.date}>{new Date(order.createdAt).toLocaleDateString()}</Text>
+                    <Text style={styles.date}>
+                        {`${new Date(order.createdAt).getDate().toString().padStart(2, '0')}/${(new Date(order.createdAt).getMonth() + 1).toString().padStart(2, '0')}/${new Date(order.createdAt).getFullYear()}`}
+                    </Text>
                 </View>
                 <Text style={styles.seller}>Sold by: {order.sellerId}</Text>
                 <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : Colors.light.primary }]}>
@@ -279,6 +281,14 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: 5
     },
+    rowWrap: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        flexWrap: 'wrap',
+        marginBottom: 5,
+        gap: 8,
+    },
     sectionTitle: {
         fontSize: 16,
         fontWeight: 'bold',
@@ -286,13 +296,19 @@ const styles = StyleSheet.create({
         marginBottom: 15
     },
     orderId: {
-        fontSize: 16,
+        fontSize: Platform.OS === 'android' ? 14 : 16,
         fontWeight: 'bold',
-        color: '#333'
+        color: '#333',
+        flex: 1,
+        flexShrink: 1,
+        marginRight: 8,
     },
     date: {
         fontSize: 12,
-        color: '#888'
+        color: '#888',
+        flexShrink: 0,
+        includeFontPadding: false,
+        lineHeight: 16,
     },
     seller: {
         fontSize: 14,

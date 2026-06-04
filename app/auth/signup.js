@@ -222,6 +222,10 @@ export default function Signup() {
 
           {/* Form Container */}
           <View style={styles.formContainer}>
+            <View style={styles.dragHandleSpacer} />
+            <View style={styles.dragHandleWrapper}>
+              <View style={styles.dragHandle} />
+            </View>
             <View style={styles.titleContainer}>
               <View style={styles.titleDivider} />
               <Text style={styles.title}>Create your account</Text>
@@ -392,7 +396,7 @@ export default function Signup() {
             <View style={styles.footerContainer}>
               <Text style={styles.footerText}>Already have an account? </Text>
               <TouchableOpacity onPress={navigateToLogin}>
-                <Text style={styles.signupText}>Log In</Text>
+                <Text style={styles.signupText}> Log In</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -450,6 +454,22 @@ const styles = StyleSheet.create({
     paddingBottom: normalize(20),
     minHeight: height * 0.68,
   },
+  dragHandleSpacer: {
+    height: normalize(10),
+  },
+  dragHandleWrapper: {
+    position: 'absolute',
+    top: normalize(8),
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  dragHandle: {
+    width: normalize(44),
+    height: normalize(5),
+    borderRadius: normalize(3),
+    backgroundColor: '#d9d9d9',
+  },
   titleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -490,9 +510,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: normalize(17),
     color: '#666',
-    height: '100%',
     textAlignVertical: 'center',
     fontWeight: '500',
+    includeFontPadding: false,
+    paddingVertical: 0,
   },
   eyeIcon: {
     padding: normalize(4),
@@ -538,9 +559,13 @@ const styles = StyleSheet.create({
   dividerText: {
     marginHorizontal: normalize(16),
     color: '#666',
-    fontSize: normalize(14),
-    flexShrink: 0,
+    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
+    lineHeight: Platform.OS === 'android' ? 18 : undefined,
+    includeFontPadding: false,
+    textAlign: 'center',
     paddingHorizontal: normalize(4),
+    paddingVertical: 0,
+    width: 32,
   },
   socialContainer: {
     flexDirection: 'row',
@@ -565,11 +590,16 @@ const styles = StyleSheet.create({
   },
   footerText: {
     color: '#666',
-    fontSize: normalize(14),
+    fontSize: Platform.OS === 'android' ? 14 : normalize(14),
+    lineHeight: Platform.OS === 'android' ? 20 : undefined,
+    includeFontPadding: false,
+    paddingVertical: 0,
   },
   signupText: {
     color: Colors.light.primary,
     fontSize: normalize(14),
     fontWeight: '600',
+    lineHeight: Platform.OS === 'android' ? 20 : undefined,
+    includeFontPadding: false,
   },
 });

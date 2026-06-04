@@ -213,6 +213,10 @@ export default function Login() {
 
           {/* Form Container */}
           <View style={styles.formContainer}>
+            <View style={styles.dragHandleSpacer} />
+            <View style={styles.dragHandleWrapper}>
+              <View style={styles.dragHandle} />
+            </View>
             <View style={styles.titleContainer}>
               <View style={styles.titleDivider} />
               <Text style={styles.title}>Log in or sign up</Text>
@@ -278,23 +282,27 @@ export default function Login() {
             </View>
 
             <View style={styles.optionsRow}>
-              <TouchableOpacity
-                style={styles.rememberMeContainer}
-                onPress={() => setRememberMe(!rememberMe)}
-              >
-                <MaterialIcons
-                  name={rememberMe ? "check-box" : "check-box-outline-blank"}
-                  size={normalize(20)}
-                  color={Colors.light.primary}
-                />
-                <Text style={styles.rememberMeText}>Remember me</Text>
-              </TouchableOpacity>
+              <View style={{ flex: 1, alignItems: 'flex-start' }}>
+                <TouchableOpacity
+                  style={styles.rememberMeContainer}
+                  onPress={() => setRememberMe(!rememberMe)}
+                >
+                  <MaterialIcons
+                    name={rememberMe ? "check-box" : "check-box-outline-blank"}
+                    size={normalize(20)}
+                    color={Colors.light.primary}
+                  />
+                  <Text style={styles.rememberMeText}>Remember me</Text>
+                </TouchableOpacity>
+              </View>
 
-              <TouchableOpacity
-                onPress={() => setForgotPasswordVisible(true)}
-              >
-                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-              </TouchableOpacity>
+              <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                <TouchableOpacity
+                  onPress={() => setForgotPasswordVisible(true)}
+                >
+                  <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Continue Button */}
@@ -455,6 +463,22 @@ const styles = StyleSheet.create({
     paddingTop: normalize(32),
     paddingBottom: normalize(40),
   },
+  dragHandleSpacer: {
+    height: normalize(10),
+  },
+  dragHandleWrapper: {
+    position: 'absolute',
+    top: normalize(8),
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  dragHandle: {
+    width: normalize(44),
+    height: normalize(5),
+    borderRadius: normalize(3),
+    backgroundColor: '#d9d9d9',
+  },
   titleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -495,9 +519,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: normalize(17),
     color: '#666',
-    height: '100%',
     textAlignVertical: 'center',
     fontWeight: '500',
+    includeFontPadding: false,
+    paddingVertical: 0,
   },
   eyeIcon: {
     padding: normalize(4),
@@ -521,13 +546,17 @@ const styles = StyleSheet.create({
   },
   rememberMeText: {
     color: '#666',
-    fontSize: normalize(14),
-    marginLeft: normalize(8),
+    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
+    marginLeft: normalize(6),
+    includeFontPadding: false,
+    lineHeight: Platform.OS === 'android' ? 18 : undefined,
   },
   forgotPasswordText: {
     color: Colors.light.primary,
-    fontSize: normalize(14),
+    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
     fontWeight: '500',
+    lineHeight: Platform.OS === 'android' ? 18 : undefined,
+    includeFontPadding: false,
   },
   continueButton: {
     backgroundColor: Colors.light.primary,
@@ -557,7 +586,13 @@ const styles = StyleSheet.create({
   dividerText: {
     marginHorizontal: normalize(16),
     color: '#666',
-    fontSize: normalize(14),
+    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
+    lineHeight: Platform.OS === 'android' ? 18 : undefined,
+    includeFontPadding: false,
+    textAlign: 'center',
+    paddingHorizontal: normalize(4),
+    paddingVertical: 0,
+    width: 32,
   },
   socialContainer: {
     flexDirection: 'row',
@@ -583,11 +618,15 @@ const styles = StyleSheet.create({
   footerText: {
     color: '#666',
     fontSize: normalize(14),
+    lineHeight: Platform.OS === 'android' ? 20 : undefined,
+    includeFontPadding: false,
   },
   signupText: {
     color: Colors.light.primary,
     fontSize: normalize(14),
     fontWeight: '600',
+    lineHeight: Platform.OS === 'android' ? 20 : undefined,
+    includeFontPadding: false,
   },
   modalOverlay: {
     flex: 1,

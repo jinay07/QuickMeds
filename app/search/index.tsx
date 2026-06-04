@@ -14,7 +14,7 @@ import {
 import { useNavigation, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { collection, getDocs, Firestore } from 'firebase/firestore';
-import Fuse from 'fuse.js';
+import Fuse, { IFuseOptions } from 'fuse.js';
 import { db } from '../../config/FirebaseConfig';
 import ProductBlock2 from '../../components/ProductBlock2';
 import BackButton from '../../components/BackButton';
@@ -56,7 +56,7 @@ const Search: React.FC = () => {
     const [showFilters, setShowFilters] = useState<boolean>(false);
 
     const searchInputRef = useRef<TextInput>(null);
-    const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const searchTimeoutRef = useRef<any>(null);
 
     // Fix: useLocalSearchParams returns Record<string, string | string[] | undefined>
     const params = useLocalSearchParams();
@@ -90,6 +90,7 @@ const Search: React.FC = () => {
     useEffect(() => {
         // Trigger search only when products are loaded and `q` exists
         if (!loading && products.length > 0 && searchParam) {
+            setSearchQuery(searchParam);
             handleSearch(searchParam);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -198,78 +199,131 @@ const Search: React.FC = () => {
         setIsMedicineNotFound(false);
         setSearchedMedicine('');
 
-        if (query.trim() !== "") {
-            const cleanQuery = query.trim().toLowerCase();
-            setSearchedMedicine(cleanQuery);
-
-            // Generic words that indicate this isn't a specific medicine search
-            const genericWords = ["medicine", "tablet", "capsule", "drug", "healthcare", "supplement"];
-            const isGenericSearch = genericWords.some(word => cleanQuery.includes(word));
-
-            // If this looks like a specific medicine name (not a generic term), do exact matching
-            if (cleanQuery.length >= 3 && !isGenericSearch) {
-                // First try exact match
-                const exactMatches = products.filter(product => {
-                    const productName = product.name.toLowerCase();
-
-                    // Check exact match or if product exactly contains the query
-                    if (
-                        productName === cleanQuery ||
-                        productName.includes(` ${cleanQuery} `) ||
-                        productName.startsWith(`${cleanQuery} `) ||
-                        productName.endsWith(` ${cleanQuery}`)
-                    ) {
-                        return true;
-                    }
-
-                    // Check if they're variants of the same medicine
-                    return isSameMedicine(productName, cleanQuery);
-                });
-
-                if (exactMatches.length > 0) {
-                    // Found exact matches, only show these specific results
-                    setFilteredProducts(exactMatches);
-                } else {
-                    // No exact matches found, set not found state
-                    setIsMedicineNotFound(true);
-                    setFilteredProducts([]);
-                }
-                return;
-            }
-
-            // For generic searches or very short queries, use fuzzy search with Fuse.js
-            const options: Fuse.IFuseOptions<Product> = {
-                keys: [
-                    { name: 'name', weight: 2 },
-                    { name: 'company', weight: 1 },
-                    { name: 'category', weight: 0.8 },
-                    { name: 'description', weight: 0.5 }
-                ],
-                threshold: 0.4,
-                includeScore: true,
-                minMatchCharLength: 1 // Reduced to 1 to match single characters as they type
-            };
-
-            // Apply active category filter if exists
-            let searchableProducts = activeCategory
-                ? products.filter(p => p.category === activeCategory)
-                : products;
-
-            const fuse = new Fuse(searchableProducts, options);
-            const result = fuse.search(query);
-
-            const searchResults = result
-                .sort((a, b) => (a.score ?? 1) - (b.score ?? 1))
-                .map(item => item.item);
-
-            setFilteredProducts(searchResults);
-        } else {
-            // When search is cleared, apply category filter if active
+        if (query.trim() === '') {
             setFilteredProducts(
                 activeCategory
                     ? products.filter(p => p.category === activeCategory)
                     : products
             );
+            return;
+        }
+
+        const cleanQuery = query.trim().toLowerCase();
+        setSearchedMedicine(cleanQuery);
+
+        const searchableProducts = activeCategory
+            ? products.filter(p => p.category === activeCategory)
+            : products;
+
+        // ── PHASE 1: Short Query / Prefix Match (e.g. typing "m", "pa") ────
+        if (cleanQuery.length < 3) {
+            const prefixMatches = searchableProducts.filter(p => {
+                const name = p.name.toLowerCase();
+                return name.startsWith(cleanQuery) || name.includes(` ${cleanQuery}`);
+            });
+            
+            prefixMatches.sort((a, b) => {
+                const aStarts = a.name.toLowerCase().startsWith(cleanQuery);
+                const bStarts = b.name.toLowerCase().startsWith(cleanQuery);
+                if (aStarts && !bStarts) return -1;
+                if (!aStarts && bStarts) return 1;
+                return a.name.localeCompare(b.name);
+            });
+            
+            if (prefixMatches.length > 0) {
+                setFilteredProducts(prefixMatches);
+            } else {
+                setIsMedicineNotFound(true);
+                setFilteredProducts([]);
+            }
+            return;
+        }
+
+        // ── junk / noise words to skip when tokenising ──────────────────────
+        const NOISE_WORDS = new Set([
+            'tablet', 'tablets', 'capsule', 'capsules', 'syrup', 'injection',
+            'cream', 'ointment', 'gel', 'lotion', 'solution', 'drop', 'drops',
+            'medicine', 'drug', 'healthcare', 'supplement', 'original', 'pure',
+            'jelly', 'skin', 'care', 'protecting', 'intensive', 'the', 'and',
+            'for', 'with', 'from', 'this', 'that',
+        ]);
+
+        // Extract meaningful tokens
+        const tokens = cleanQuery
+            .split(/\s+/)
+            .map(t => t.replace(/[^a-z0-9]/g, ''))
+            .filter(t => t.length >= 2 && !NOISE_WORDS.has(t));
+
+        // ── PHASE 2: Token & Prefix based scoring ──────────────────────────
+        if (tokens.length > 0) {
+            type Scored = { product: Product; hits: number; exactPrefix: boolean; startsWithMain: boolean };
+            const scored: Scored[] = [];
+
+            for (const product of searchableProducts) {
+                const pName = product.name.toLowerCase();
+                let hits = 0;
+                
+                const startsWithMain = pName.startsWith(tokens[0]);
+                const exactPrefix = pName.startsWith(cleanQuery);
+
+                for (const token of tokens) {
+                    if (
+                        pName.includes(token) ||
+                        isSameMedicine(pName, token)
+                    ) {
+                        hits++;
+                    }
+                }
+                
+                if (exactPrefix) hits += 5;
+                if (startsWithMain) hits += 2;
+
+                if (hits > 0) {
+                    scored.push({ product, hits, exactPrefix, startsWithMain });
+                }
+            }
+
+            if (scored.length > 0) {
+                scored.sort((a, b) => {
+                    if (a.exactPrefix !== b.exactPrefix) return a.exactPrefix ? -1 : 1;
+                    if (a.startsWithMain !== b.startsWithMain) return a.startsWithMain ? -1 : 1;
+                    if (b.hits !== a.hits) return b.hits - a.hits;
+                    return a.product.name.localeCompare(b.product.name);
+                });
+                
+                setFilteredProducts(scored.map(s => s.product));
+                return;
+            }
+        }
+
+        // ── PHASE 3: Fuse.js fuzzy fallback ────────────────────────────────
+        const fuseQuery = tokens.length > 0 ? tokens.join(' ') : cleanQuery;
+
+        const options: IFuseOptions<Product> = {
+            keys: [
+                { name: 'name',        weight: 2   },
+                { name: 'company',     weight: 1   },
+                { name: 'category',    weight: 0.8 },
+                { name: 'description', weight: 0.5 },
+            ],
+            threshold: 0.45,
+            includeScore: true,
+            minMatchCharLength: 2,
+            ignoreLocation: true,
+        };
+
+        const fuse = new Fuse(searchableProducts, options);
+        const result = fuse.search(fuseQuery);
+
+        const searchResults = result
+            .sort((a, b) => (a.score ?? 1) - (b.score ?? 1))
+            .map(item => item.item);
+
+        if (searchResults.length > 0) {
+            setFilteredProducts(searchResults);
+        } else {
+            setIsMedicineNotFound(true);
+            setFilteredProducts([]);
         }
     };
 
@@ -338,6 +392,8 @@ const Search: React.FC = () => {
                         onChangeText={debouncedSearch}
                         autoCapitalize="none"
                         returnKeyType="search"
+                        multiline={false}
+                        numberOfLines={1}
                     />
 
                     {searchQuery.length > 0 && (
@@ -507,17 +563,20 @@ const styles = StyleSheet.create({
         marginLeft: 0
     },
     searchInput: {
-        fontFamily: 'sora',
+        ...(Platform.OS === 'ios' ? { fontFamily: 'sora' } : {}),
         flex: 1,
-        height: 40,
+        height: 44,
         borderColor: '#e0e0e0',
         borderWidth: 1,
         borderRadius: 8,
         paddingHorizontal: 10,
         marginHorizontal: 10,
-        paddingRight: 35, // Space for clear button
+        paddingRight: 35,
         backgroundColor: '#f9f9f9',
-        fontSize: Platform.OS === 'android' ? 10 : 16
+        fontSize: Platform.OS === 'android' ? 13 : 16,
+        paddingVertical: 0,
+        includeFontPadding: false,
+        textAlignVertical: 'center',
     },
     clearButton: {
         position: 'absolute',

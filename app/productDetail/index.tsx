@@ -97,17 +97,19 @@ const ProductDetail = () => {
           };
 
           foundProducts.forEach((productData) => {
-            sellers.push({
-              sellerId: sellerDoc.id,
-              name: sellerData.name,
-              mobile: sellerData.mobile,
-              location: sellerData.location,
-              address: sellerData.address,
-              price: parsePrice(productData.price),
-              stock: productData.stock,
-              category: productData.category,
-              geoPoint: sellerData.location,
-            });
+            if (Number(productData.stock) > 0) {
+              sellers.push({
+                sellerId: sellerDoc.id,
+                name: sellerData.name,
+                mobile: sellerData.mobile,
+                location: sellerData.location,
+                address: sellerData.address,
+                price: parsePrice(productData.price),
+                stock: productData.stock,
+                category: productData.category,
+                geoPoint: sellerData.location,
+              });
+            }
           });
         } catch (innerError) {
           console.log(`Failed to fetch products for seller ${sellerDoc.id}:`, innerError);

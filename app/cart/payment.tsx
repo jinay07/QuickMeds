@@ -107,7 +107,12 @@ export default function PaymentProcessing() {
             setIsSuccess(true);
 
             setTimeout(() => {
-                router.replace('/profile_screens/Orders');
+                if (router.dismissAll) {
+                    router.dismissAll();
+                } else {
+                    router.replace('/(tabs)/home');
+                }
+                setTimeout(() => router.push('/profile_screens/Orders'), 100);
             }, 2000);
 
         } catch (error) {

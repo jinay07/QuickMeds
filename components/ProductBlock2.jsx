@@ -57,11 +57,22 @@ const ProductBlock2 = ({ products }) => {
 
   const fetchSellersForProduct = async (productId) => {
     try {
+      const { getAuth } = require('firebase/auth');
+      const { doc, getDoc } = require('firebase/firestore');
+      const auth = getAuth();
+      let coords = null;
+      if (auth.currentUser) {
+        const userDoc = await getDoc(doc(db, 'Users', auth.currentUser.uid));
+        if (userDoc.exists() && userDoc.data().location) {
+          coords = { latitude: userDoc.data().location.latitude, longitude: userDoc.data().location.longitude };
+        }
+      }
+
       const sellersSnapshot = await getDocs(collection(db, 'sellers'));
-      const sellers = [];
-      const fetchPromises = sellersSnapshot.docs.map(async (doc) => {
+      let sellers = [];
+      const fetchPromises = sellersSnapshot.docs.map(async (docSnap) => {
         try {
-          const sellerData = doc.data();
+          const sellerData = docSnap.data();
           const searchValues = [String(productId)];
           const numId = Number(productId);
           if (!isNaN(numId)) {
@@ -69,29 +80,43 @@ const ProductBlock2 = ({ products }) => {
           }
 
           const q = query(
-            collection(db, 'sellers', doc.id, 'products'),
+            collection(db, 'sellers', docSnap.id, 'products'),
             where('productid', 'in', searchValues)
           );
 
           const productRef = await getDocs(q);
 
           productRef.forEach((productDoc) => {
-            sellers.push({
-              sellerId: doc.id,
-              name: sellerData.name,
-              mobile: sellerData.mobile,
-              location: sellerData.location,
-              price: productDoc.data().price,
-              stock: productDoc.data().stock,
-              category: productDoc.data().category
-            });
+            if (Number(productDoc.data().stock) > 0) {
+              sellers.push({
+                sellerId: docSnap.id,
+                name: sellerData.name,
+                mobile: sellerData.mobile,
+                location: sellerData.location,
+                price: productDoc.data().price,
+                stock: productDoc.data().stock,
+                category: productDoc.data().category
+              });
+            }
           });
         } catch (e) {
-          console.log(`Error checking seller ${doc.id}:`, e);
+          console.log(`Error checking seller ${docSnap.id}:`, e);
         }
       });
 
       await Promise.all(fetchPromises);
+
+      if (coords) {
+        sellers = sellers.filter(seller => {
+          if (!seller.location) return false;
+          const distance = getDistance(
+            coords,
+            { latitude: seller.location.latitude, longitude: seller.location.longitude }
+          ) / 1000;
+          return distance <= 10;
+        });
+      }
+
       sellers.sort((a, b) => a.price - b.price);
       return sellers;
     } catch (error) {

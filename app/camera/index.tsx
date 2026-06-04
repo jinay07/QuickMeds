@@ -1,47 +1,86 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, StatusBar, Platform, Dimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  Image,
+  StatusBar,
+  Platform,
+  Dimensions,
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useNavigation } from 'expo-router';
-import { AntDesign, Ionicons, MaterialIcons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { CameraView, Camera } from 'expo-camera';
 import { Colors } from '@/constants/Colors';
 import BackButton from '@/components/BackButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const scale = SCREEN_WIDTH / 375;
-const normalize = (size: number) => Math.round(size * scale);
-
 const isIOS = Platform.OS === 'ios';
+
+// ⚙️ Change this to your computer's local IP when testing on a physical device
+// For Android Emulator: http://10.0.2.2:5000
+// For iOS Simulator: http://localhost:5000
+// For physical device: http://<YOUR_LOCAL_IP>:5000
+const OCR_API_URL = 'http://192.168.29.124:5000/scan-medicine';
+
+type MedicineResult = {
+  name: string;
+  generic?: string;
+  manufacturer?: string;
+  uses?: string;
+  dosage?: string;
+};
+
+type ScanResult = {
+  success: boolean;
+  ocr_text?: string;
+  corrected_text?: string | null;
+  confidence?: number;
+  medicine_found?: boolean;
+  medicine?: MedicineResult;
+  message?: string;
+  source?: string;
+};
 
 export default function CameraScreen() {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [photoUsed, setPhotoUsed] = useState<boolean>(false);
+  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [showResultModal, setShowResultModal] = useState<boolean>(false);
+  const cameraRef = useRef<any>(null);
   const router = useRouter();
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     (async () => {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      const { status } = await Camera.requestCameraPermissionsAsync();
       setHasPermission(status === 'granted');
     })();
   }, []);
 
   const handleTakePhoto = async () => {
-    try {
-      const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 1,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setImage(result.assets[0].uri);
-        console.log('Photo taken:', result.assets[0].uri);
+    if (cameraRef.current) {
+      try {
+        const photo = await cameraRef.current.takePictureAsync({
+          quality: 1,
+        });
+        if (photo && photo.uri) {
+          setImage(photo.uri);
+        }
+      } catch (error) {
+        console.error('Error capturing photo:', error);
+        Alert.alert('Error', 'Failed to capture photo');
       }
-    } catch (error) {
-      console.error('Error taking photo:', error);
-      Alert.alert('Error', 'Failed to take photo');
     }
   };
 
@@ -57,13 +96,12 @@ export default function CameraScreen() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
-        aspect: [4, 3],
+        aspect: [3, 4],
         quality: 1,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setImage(result.assets[0].uri);
-        console.log('Selected image:', result.assets[0].uri);
       }
     } catch (error) {
       console.error('Error picking image:', error);
@@ -74,24 +112,61 @@ export default function CameraScreen() {
   const handleUsePhoto = () => {
     if (image) {
       setPhotoUsed(true);
+    }
+  };
+
+  const handleSearchMedicinePress = async () => {
+    if (!image) return;
+
+    setIsScanning(true);
+    setScanResult(null);
+
+    try {
+      // Build form data — image is NOT stored anywhere
+      const formData = new FormData();
+      const filename = image.split('/').pop() || 'photo.jpg';
+      const match = /\.(\w+)$/.exec(filename);
+      const mimeType = match ? `image/${match[1]}` : 'image/jpeg';
+
+      formData.append('image', {
+        uri: image,
+        name: filename,
+        type: mimeType,
+      } as any);
+
+      const response = await fetch(OCR_API_URL, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+
+      const data: ScanResult = await response.json();
+      setScanResult(data);
+      
+      const textToSearch = data.corrected_text || data.ocr_text;
+      if (textToSearch) {
+        router.replace({ pathname: '/search', params: { q: textToSearch } });
+      } else {
+        Alert.alert('Scan Result', data.message || 'No text could be read from the image.');
+      }
+    } catch (error: any) {
+      console.error('OCR API error:', error);
       Alert.alert(
-        'Photo Selected',
-        'Photo has been successfully selected and will be processed.',
-        [
-          {
-            text: 'OK',
-            onPress: () => {
-              console.log('Photo confirmed for use:', image);
-            }
-          }
-        ]
+        'Connection Error',
+        'Could not connect to the medicine recognition server.\n\nMake sure the Python backend is running.',
+        [{ text: 'OK' }]
       );
+    } finally {
+      setIsScanning(false);
     }
   };
 
   const handleTakeAgain = () => {
     setImage(null);
     setPhotoUsed(false);
+    setScanResult(null);
   };
 
   const handleCrossIcon = () => {
@@ -102,57 +177,19 @@ export default function CameraScreen() {
     }
   };
 
-  const handleBackFromPreview = () => {
-    setImage(null);
-  };
-
   const goBack = () => {
     router.back();
   };
 
-  const handleBackPress = () => {
-    if (image && !photoUsed) {
-      handleBackFromPreview();
-    } else {
-      goBack();
-    }
-  };
-
   useEffect(() => {
     navigation.setOptions({
-      headerTitle: 'Camera',
-      headerTitleAlign: 'center',
-      headerShown: true,
-      headerTransparent: false,
-      headerBlurEffect: 'none',
-      headerStyle: {
-        backgroundColor: '#ffffff',
-        ...(Platform.OS === 'ios' && {
-          shadowColor: 'transparent',
-          shadowOpacity: 0,
-          elevation: 0,
-        }),
-      },
-      headerTitleStyle: {
-        color: '#1D9C93',
-        fontWeight: '600',
-        fontSize: 18,
-      },
-      headerLeft: () => (
-        <BackButton
-          customStyle={{ marginLeft: 0, paddingHorizontal: 0 }}
-          onPress={handleBackPress}
-        />
-      ),
-      headerLeftContainerStyle: {
-        paddingLeft: 15,
-      },
+      headerShown: false,
     });
-  }, [navigation, image, photoUsed]);
+  }, [navigation, photoUsed]);
 
   if (hasPermission === null) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'bottom']} style={styles.whiteSafeArea}>
         <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
         <View style={styles.loadingContent}>
           <MaterialIcons name="camera" size={60} color={Colors.light.primary} />
@@ -164,7 +201,7 @@ export default function CameraScreen() {
 
   if (hasPermission === false) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'bottom']} style={styles.whiteSafeArea}>
         <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
         <View style={styles.loadingContent}>
           <MaterialIcons name="no-photography" size={60} color="#FF6B6B" />
@@ -179,124 +216,290 @@ export default function CameraScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-
-
-
-      <View style={styles.cameraContainer}>
-        {photoUsed ? (
-          <View style={styles.photoUsedContainer}>
-            <View style={styles.photoUsedHeader}>
-              <TouchableOpacity style={styles.homeButton} onPress={handleCrossIcon}>
-                <Ionicons name="close" size={24} color="#fff" />
-              </TouchableOpacity>
-              <Text style={styles.photoUsedTitle}>Photo Captured</Text>
-              <View style={styles.placeholder} />
+    <View style={styles.mainContainer}>
+      {photoUsed ? (
+        // Photo Captured State — scan medicine
+        <View style={styles.photoUsedMainContainer}>
+          <StatusBar barStyle="dark-content" backgroundColor="#ffffff" translucent={false} />
+          <SafeAreaView edges={['top']} style={{ backgroundColor: '#fff' }} />
+          <View style={{ 
+            height: 56, 
+            backgroundColor: '#fff', 
+            flexDirection: 'row', 
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+            <View style={{ position: 'absolute', left: 15, zIndex: 1 }}>
+              <BackButton onPress={() => setPhotoUsed(false)} customStyle={{ marginLeft: 0 }} />
             </View>
-
+            <Text style={{
+              color: Colors.light.primary,
+              fontWeight: '600',
+              fontSize: 18,
+            }}>Scan Medicine</Text>
+          </View>
+          <View style={styles.photoUsedContentContainer}>
             <View style={styles.photoDisplayArea}>
-              <Image source={{ uri: image || '' }} style={styles.usedPhotoImage} />
+              <View style={styles.photoDisplayWrapper}>
+                <Image source={{ uri: image || '' }} style={styles.usedPhotoImage} />
+              </View>
+              <Text style={styles.scanHintText}>
+                Point at medicine packaging, strip, or label
+              </Text>
             </View>
 
             <View style={styles.photoUsedActions}>
-              <TouchableOpacity style={styles.searchMedicineButton}>
-                <Text style={styles.searchMedicineText}>Search Medicine</Text>
-                {isIOS ? (
-                  <Ionicons name="search" size={20} color="#fff" style={styles.searchMedicineIcon} />
+              <TouchableOpacity
+                style={[styles.searchMedicineButton, isScanning && styles.searchMedicineButtonDisabled]}
+                onPress={handleSearchMedicinePress}
+                disabled={isScanning}
+              >
+                {isScanning ? (
+                  <>
+                    <ActivityIndicator size="small" color="#fff" style={{ marginRight: 10 }} />
+                    <Text style={styles.searchMedicineText}>Scanning...</Text>
+                  </>
                 ) : (
-                  <MaterialCommunityIcons name="magnify" size={20} color="#fff" style={styles.searchMedicineIcon} />
+                  <>
+                    <Text style={styles.searchMedicineText}>Search Medicine</Text>
+                    {isIOS ? (
+                      <Ionicons name="search" size={20} color="#fff" style={styles.searchMedicineIcon} />
+                    ) : (
+                      <MaterialCommunityIcons name="magnify" size={20} color="#fff" style={styles.searchMedicineIcon} />
+                    )}
+                  </>
                 )}
               </TouchableOpacity>
+
+              <TouchableOpacity style={styles.retakeButton} onPress={handleTakeAgain}>
+                <Text style={styles.retakeButtonText}>Retake Photo</Text>
+              </TouchableOpacity>
             </View>
+
+            <SafeAreaView edges={['bottom']} style={styles.whiteSafeAreaBottom} />
           </View>
-        ) : image ? (
+        </View>
+      ) : image ? (
+        // Preview State
+        <View style={styles.whiteSafeAreaContainer}>
+          <StatusBar barStyle="dark-content" backgroundColor="#ffffff" translucent={false} />
+          <SafeAreaView edges={['top']} style={styles.whiteSafeAreaTop} />
           <View style={styles.previewContainer}>
-            <Image source={{ uri: image }} style={styles.previewImage} />
+            <View style={styles.imageBoxContainer}>
+              <Image source={{ uri: image }} style={styles.previewImage} />
+            </View>
+
             <View style={styles.previewControls}>
               <TouchableOpacity
-                style={styles.closeButton}
+                style={styles.previewButton}
                 onPress={handleTakeAgain}
               >
-                <Ionicons name="close" size={22} color="#FFFFFF" />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.confirmButton} onPress={handleUsePhoto}>
-                <Text style={styles.buttonText}>Use Photo</Text>
-                {isIOS ? (
-                  <Ionicons name="checkmark-circle" size={22} color="#fff" style={styles.buttonIcon} />
-                ) : (
-                  <MaterialCommunityIcons name="check-circle-outline" size={22} color="#fff" style={styles.buttonIcon} />
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.optionsWrapper}>
-            <View style={styles.cameraPlaceholder}>
-              {isIOS ? (
-                <Ionicons name="camera" size={70} color={Colors.light.primary} />
-              ) : (
-                <MaterialCommunityIcons name="camera-outline" size={70} color={Colors.light.primary} />
-              )}
-              <Text style={styles.placeholderText}>Ready to Capture</Text>
-            </View>
-            <View style={styles.optionsContainer}>
-              <TouchableOpacity
-                style={styles.option}
-                onPress={handleTakePhoto}
-              >
-                {isIOS ? (
-                  <Ionicons name="camera" size={24} color="#fff" style={styles.optionIcon} />
-                ) : (
-                  <MaterialCommunityIcons name="camera" size={24} color="#fff" style={styles.optionIcon} />
-                )}
-                <Text style={styles.optionText}>Take Photo</Text>
+                <Text style={styles.previewButtonText}>Retake</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.option}
-                onPress={handleChooseFromGallery}
+                style={styles.previewButton}
+                onPress={handleUsePhoto}
               >
-                {isIOS ? (
-                  <Ionicons name="images" size={24} color="#fff" style={styles.optionIcon} />
-                ) : (
-                  <MaterialCommunityIcons name="image-multiple" size={24} color="#fff" style={styles.optionIcon} />
-                )}
-                <Text style={styles.optionText}>Choose Gallery</Text>
+                <Text style={styles.previewButtonText}>Use Photo</Text>
               </TouchableOpacity>
             </View>
           </View>
-        )}
-      </View>
-    </SafeAreaView>
+          <SafeAreaView edges={['bottom']} style={styles.whiteSafeAreaBottom} />
+        </View>
+      ) : (
+        // Camera Viewfinder State
+        <View style={styles.cameraWrapper}>
+          <StatusBar barStyle="light-content" backgroundColor="transparent" translucent={true} />
+          <CameraView
+            style={StyleSheet.absoluteFillObject}
+            facing="back"
+            ref={cameraRef}
+          />
+
+          {/* Floating UI Overlays */}
+          <TouchableOpacity
+            style={[styles.floatingButton, styles.floatingLeftButton]}
+            onPress={goBack}
+          >
+            <Ionicons name="arrow-back" size={24} color="#ffffff" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.floatingButton, styles.floatingRightButton]}
+            onPress={handleChooseFromGallery}
+          >
+            <Ionicons name="images" size={24} color="#ffffff" />
+          </TouchableOpacity>
+
+          <View style={styles.captureContainer}>
+            <TouchableOpacity
+              style={[styles.captureButton, { paddingBottom: Math.max(insets.bottom, 24) }]}
+              onPress={handleTakePhoto}
+            >
+              <Text style={styles.captureButtonText}>Capture</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* ── OCR Result Modal ── */}
+      <Modal
+        visible={showResultModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowResultModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            {/* Modal Header */}
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Scan Result</Text>
+              <TouchableOpacity onPress={() => setShowResultModal(false)}>
+                <Ionicons name="close-circle" size={28} color="#aaa" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {scanResult?.success && scanResult.medicine_found ? (
+                <>
+                  {/* Confidence Badge */}
+                  <View style={styles.confidenceBadge}>
+                    <MaterialIcons name="verified" size={18} color="#fff" />
+                    <Text style={styles.confidenceText}>
+                      Match Confidence: {scanResult.confidence?.toFixed(0)}%
+                    </Text>
+                  </View>
+
+                  {/* OCR → Corrected */}
+                  <View style={styles.correctionRow}>
+                    <View style={styles.correctionBox}>
+                      <Text style={styles.correctionLabel}>OCR Detected</Text>
+                      <Text style={styles.correctionValue} numberOfLines={2}>
+                        {scanResult.ocr_text || '—'}
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={20} color={Colors.light.primary} style={{ alignSelf: 'center' }} />
+                    <View style={[styles.correctionBox, styles.correctionBoxRight]}>
+                      <Text style={styles.correctionLabel}>Corrected To</Text>
+                      <Text style={[styles.correctionValue, { color: Colors.light.primary }]} numberOfLines={2}>
+                        {scanResult.corrected_text || '—'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Medicine Card */}
+                  <View style={styles.medicineCard}>
+                    <Text style={styles.medicineName}>{scanResult.medicine?.name}</Text>
+
+                    {scanResult.medicine?.generic ? (
+                      <View style={styles.medicineRow}>
+                        <Text style={styles.medicineRowLabel}>Generic Name</Text>
+                        <Text style={styles.medicineRowValue}>{scanResult.medicine.generic}</Text>
+                      </View>
+                    ) : null}
+
+                    {scanResult.medicine?.manufacturer ? (
+                      <View style={styles.medicineRow}>
+                        <Text style={styles.medicineRowLabel}>Manufacturer</Text>
+                        <Text style={styles.medicineRowValue}>{scanResult.medicine.manufacturer}</Text>
+                      </View>
+                    ) : null}
+
+                    {scanResult.medicine?.uses ? (
+                      <View style={styles.medicineRow}>
+                        <Text style={styles.medicineRowLabel}>Uses</Text>
+                        <Text style={styles.medicineRowValue} numberOfLines={4}>
+                          {scanResult.medicine.uses}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </>
+              ) : (
+                // Not found state
+                <View style={styles.notFoundContainer}>
+                  <MaterialIcons name="search-off" size={64} color="#ccc" />
+                  <Text style={styles.notFoundTitle}>Medicine Not Found</Text>
+                  <Text style={styles.notFoundSub}>
+                    {scanResult?.ocr_text
+                      ? `OCR detected: "${scanResult.ocr_text}"\n\nNo match found in our database.`
+                      : scanResult?.message || 'No text could be read from the image.'}
+                  </Text>
+                </View>
+              )}
+
+              {/* Action Buttons */}
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.modalActionBtn}
+                  onPress={() => {
+                    setShowResultModal(false);
+                    handleTakeAgain();
+                  }}
+                >
+                  <Text style={styles.modalActionBtnText}>Scan Again</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.modalActionBtn, styles.modalActionBtnPrimary]}
+                  onPress={() => {
+                    setShowResultModal(false);
+                    router.replace('/(tabs)/home');
+                  }}
+                >
+                  <Text style={[styles.modalActionBtnText, { color: '#fff' }]}>Go Home</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  mainContainer: {
     flex: 1,
-    backgroundColor: '#ffffff'
+    backgroundColor: '#000000',
   },
-
+  whiteSafeArea: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
+  whiteSafeAreaContainer: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
+  whiteSafeAreaTop: {
+    flex: 0,
+    backgroundColor: '#ffffff',
+  },
+  whiteSafeAreaBottom: {
+    flex: 0,
+    backgroundColor: '#ffffff',
+  },
   loadingContent: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20
+    padding: 20,
+    backgroundColor: '#ffffff',
   },
   loadingText: {
     color: Colors.light.text,
     fontSize: 18,
     textAlign: 'center',
     marginTop: 20,
-    fontWeight: Platform.OS === 'android' ? '400' : '500'
+    fontWeight: Platform.OS === 'android' ? '400' : '500',
   },
   noAccessText: {
     color: Colors.light.text,
     fontSize: 22,
     textAlign: 'center',
     marginTop: 20,
-    fontWeight: Platform.OS === 'android' ? '600' : 'bold'
+    fontWeight: Platform.OS === 'android' ? '600' : 'bold',
   },
   subText: {
     color: Colors.light.text,
@@ -304,63 +507,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     marginTop: 10,
-    marginBottom: 30
-  },
-  cameraContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#ffffff'
-  },
-  optionsWrapper: {
-    flex: 1,
-    width: '100%',
-    justifyContent: 'space-between',
-    alignItems: 'center'
-  },
-  cameraPlaceholder: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center'
-  },
-  placeholderText: {
-    color: '#666',
-    fontSize: normalize(14),
-    marginTop: 16,
-    textAlign: 'center',
-    fontWeight: Platform.OS === 'android' ? '400' : 'normal'
-  },
-  optionsContainer: {
-    width: '100%',
-    padding: 20,
-    paddingBottom: 30,
-    flexDirection: 'row',
-    justifyContent: 'space-around'
-  },
-  option: {
-    backgroundColor: Colors.light.primary,
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    width: '45%',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-    minHeight: 56
-  },
-  optionIcon: {
-    marginRight: 6
-  },
-  optionText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: Platform.OS === 'android' ? '500' : '600',
-    textAlign: 'center',
-    flexShrink: 0
+    marginBottom: 30,
   },
   button: {
     backgroundColor: Colors.light.primary,
@@ -369,137 +516,354 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '80%',
     maxWidth: 300,
-    shadowColor: "#000",
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
-    elevation: 3
+    elevation: 3,
   },
   buttonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: Platform.OS === 'android' ? '500' : '600',
-    textAlign: 'center'
+    textAlign: 'center',
   },
-  buttonIcon: {
-    marginLeft: 8
+  cameraWrapper: {
+    flex: 1,
+    width: '100%',
+  },
+  floatingButton: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 60 : 40,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  floatingLeftButton: {
+    left: 20,
+  },
+  floatingRightButton: {
+    right: 20,
+  },
+  captureContainer: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: Colors.light.primary,
+  },
+  captureButton: {
+    width: '100%',
+    backgroundColor: Colors.light.primary,
+    paddingTop: 18,
+    paddingBottom: Platform.OS === 'ios' ? 34 : 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captureButtonText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '600',
+    letterSpacing: 0.5,
   },
   previewContainer: {
     flex: 1,
-    width: '100%',
-    alignItems: 'center'
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: 80,
+  },
+  imageBoxContainer: {
+    width: SCREEN_WIDTH * 0.72,
+    height: SCREEN_WIDTH * 0.96,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    borderRadius: 4,
+    backgroundColor: '#fafafa',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 4,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   previewImage: {
     width: '100%',
-    height: '80%'
+    height: '100%',
+    resizeMode: 'cover',
   },
   previewControls: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    width: '100%',
     position: 'absolute',
-    bottom: 30
-  },
-  confirmButton: {
-    backgroundColor: Colors.light.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 12,
+    bottom: Platform.OS === 'ios' ? 20 : 15,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: "#000",
+  },
+  previewButton: {
+    width: SCREEN_WIDTH * 0.42,
+    backgroundColor: Colors.light.primary,
+    paddingVertical: 14,
+    borderRadius: 8,
+    marginHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  closeButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.light.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
     shadowRadius: 3,
-    elevation: 4,
+    elevation: 2,
   },
-  photoUsedContainer: {
+  previewButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  photoUsedMainContainer: {
     flex: 1,
-    width: '100%',
-    backgroundColor: '#ffffff'
+    backgroundColor: '#f5f5f5',
   },
-  photoUsedHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-    backgroundColor: Colors.light.primary
+  photoUsedTopSafeArea: {
+    flex: 0,
+    backgroundColor: '#ffffff',
   },
-  homeButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center'
-  },
-  photoUsedTitle: {
-    fontSize: 18,
-    fontWeight: Platform.OS === 'android' ? '500' : '600',
-    color: '#fff',
+  photoUsedContentContainer: {
     flex: 1,
-    textAlign: 'center'
-  },
-  placeholder: {
-    width: 40
+    backgroundColor: '#ffffff',
   },
   photoDisplayArea: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20
+    padding: 20,
+    backgroundColor: '#ffffff',
+  },
+  photoDisplayWrapper: {
+    width: SCREEN_WIDTH * 0.85,
+    height: SCREEN_WIDTH * 1.0,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+    backgroundColor: '#fafafa',
+    overflow: 'hidden',
   },
   usedPhotoImage: {
     width: '100%',
-    height: '80%',
-    borderRadius: 12,
-    resizeMode: 'cover'
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  scanHintText: {
+    marginTop: 12,
+    color: Colors.light.grey2,
+    fontSize: 13,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
   photoUsedActions: {
     paddingHorizontal: 20,
-    paddingVertical: 20,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#e0e0e0'
+    paddingVertical: 16,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    gap: 10,
   },
   searchMedicineButton: {
     backgroundColor: Colors.light.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
     borderRadius: 25,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: "#000",
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 3,
+    width: '90%',
+  },
+  searchMedicineButtonDisabled: {
+    opacity: 0.7,
   },
   searchMedicineText: {
     color: '#fff',
     fontSize: 16,
-    fontWeight: Platform.OS === 'android' ? '500' : '600',
+    fontWeight: '600',
     marginRight: 8,
-    textAlign: 'center'
+    textAlign: 'center',
   },
   searchMedicineIcon: {
     marginLeft: 4,
+  },
+  retakeButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderRadius: 25,
+    borderWidth: 1.5,
+    borderColor: Colors.light.primary,
+    width: '90%',
+    alignItems: 'center',
+  },
+  retakeButtonText: {
+    color: Colors.light.primary,
+    fontSize: 15,
+    fontWeight: '500',
+  },
+
+  // ── Modal Styles ──
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    maxHeight: '88%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1a1a1a',
+  },
+  confidenceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.light.primary,
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    alignSelf: 'flex-start',
+    marginBottom: 14,
+    gap: 6,
+  },
+  confidenceText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  correctionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 8,
+  },
+  correctionBox: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+    borderRadius: 10,
+    padding: 10,
+  },
+  correctionBoxRight: {
+    borderWidth: 1.5,
+    borderColor: Colors.light.primary,
+    backgroundColor: '#f0faf9',
+  },
+  correctionLabel: {
+    fontSize: 10,
+    color: '#999',
+    textTransform: 'uppercase',
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  correctionValue: {
+    fontSize: 13,
+    color: '#333',
+    fontWeight: '500',
+  },
+  medicineCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e8e8e8',
+    padding: 16,
+    marginBottom: 20,
+    backgroundColor: '#fafafa',
+  },
+  medicineName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: Colors.light.primary,
+    marginBottom: 12,
+  },
+  medicineRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  medicineRowLabel: {
+    fontSize: 13,
+    color: '#888',
+    fontWeight: '500',
+    width: 110,
+  },
+  medicineRowValue: {
+    fontSize: 13,
+    color: '#333',
+    flex: 1,
+    fontWeight: '400',
+    textAlign: 'right',
+  },
+  notFoundContainer: {
+    alignItems: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+  },
+  notFoundTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#333',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  notFoundSub: {
+    fontSize: 14,
+    color: '#888',
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  modalActionBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: Colors.light.primary,
+  },
+  modalActionBtnPrimary: {
+    backgroundColor: Colors.light.primary,
+    borderColor: Colors.light.primary,
+  },
+  modalActionBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.light.primary,
   },
 });

@@ -47,7 +47,7 @@ const Header = ({ showBackButton = false, title }) => {
           })
         }}>
           <Image style={styles.search_img} source={require("../assets/images/search.png")} />
-          <Text style={styles.searchbar_txt}>Search a Medicine</Text>
+          <Text style={styles.searchbar_txt} numberOfLines={1} ellipsizeMode="tail">Search medicines...</Text>
         </TouchableOpacity>
 
         <TouchableOpacity onPress={() => router.push({
@@ -100,16 +100,16 @@ const styles = StyleSheet.create({
   },
   searchbar_txt: {
     flex: 1,
-    paddingVertical: 8,
-    paddingLeft: 16,
-    fontSize: Platform.OS === 'android' ? 12 : 16,
+    paddingLeft: 10,
+    paddingVertical: 0,
+    fontSize: Platform.OS === 'android' ? 13 : 15,
     color: Colors.light.grey2,
     fontFamily: 'sora',
     alignSelf: 'center',
     textAlign: 'left',
-    textAlignVertical: Platform.OS === 'android' ? 'center' : 'auto',
-    includeFontPadding: Platform.OS === 'android' ? false : true,
-    lineHeight: Platform.OS === 'android' ? 18 : undefined
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+    lineHeight: Platform.OS === 'android' ? 20 : 22,
   },
   camera_out: {
     marginTop: 15,

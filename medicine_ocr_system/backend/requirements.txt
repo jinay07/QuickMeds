@@ -1,0 +1,11 @@
+easyocr
+rapidfuzz
+firebase-admin
+pandas
+opencv-python
+pillow
+numpy
+flask
+flask-cors
+python-dotenv
+requests
