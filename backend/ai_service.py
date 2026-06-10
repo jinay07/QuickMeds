@@ -1,6 +1,8 @@
 import os
 import requests
 import json
+import time
+import traceback
 from google import genai
 from google.genai import types
 from config import GEMINI_API_KEY
@@ -169,10 +171,29 @@ def get_chat_response(user_message: str, history: list, user_context: dict) -> s
             ),
             history=formatted_history,
         )
-        response = chat.send_message(user_message)
+
+        response = None
+        for attempt in range(3):
+            try:
+                response = chat.send_message(user_message)
+                break
+            except Exception as e:
+                err_msg = str(e).upper()
+                if "503" in err_msg or "UNAVAILABLE" in err_msg or "RESOURCE_EXHAUSTED" in err_msg or "429" in err_msg:
+                    wait = (attempt + 1) * 2
+                    print(f"[Gemini Retry] Attempt {attempt+1} failed with transient error: {e}. Waiting {wait}s...")
+                    time.sleep(wait)
+                    continue
+                print(f"[Gemini Error] Non-transient error on attempt {attempt+1}:")
+                traceback.print_exc()
+                raise
+        else:
+            print("[Gemini Error] All 3 attempts failed due to service capacity/rate limits.")
+            return "I'm having trouble connecting right now. Please try again in a moment."
 
         return response.text if response and response.text else "I'm having trouble connecting right now. Please try again in a moment."
 
     except Exception as e:
         print(f"[AI Support Error]: {str(e)}")
+        traceback.print_exc()
         return "I'm having trouble connecting right now. Please try again in a moment."
