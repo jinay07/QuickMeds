@@ -28,7 +28,7 @@ const isIOS = Platform.OS === 'ios';
 // For Android Emulator: http://10.0.2.2:5000
 // For iOS Simulator: http://localhost:5000
 // For physical device: http://<YOUR_LOCAL_IP>:5000
-const OCR_API_URL = 'http://192.168.29.124:5000/scan-medicine';
+const OCR_API_URL = 'https://quickmeds-l0dz.onrender.com/scan-medicine';
 
 type MedicineResult = {
   name: string;

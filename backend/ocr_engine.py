@@ -13,6 +13,7 @@ class OCREngine:
             import torch
             # Limit threads to save memory and CPU overhead
             torch.set_num_threads(1)
+            torch.set_grad_enabled(False)
             
             import easyocr
             try:

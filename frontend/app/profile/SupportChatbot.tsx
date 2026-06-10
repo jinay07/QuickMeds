@@ -33,7 +33,7 @@ import { Colors } from "../../constants/Colors";
 import { useChatStore, Message, ChatHistory } from "../../store/chatStore";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://192.168.29.124:5000";
+const API_URL = process.env.EXPO_PUBLIC_API_URL || "https://quickmeds-l0dz.onrender.com";
 
 // Reanimated dot for the typing indicator
 const TypingDot = ({ delay }: { delay: number }) => {
