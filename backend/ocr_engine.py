@@ -7,7 +7,7 @@ class OCREngine:
         # Load OCR model only once
         # Use GPU if available, fallback to CPU
         try:
-            self.reader = easyocr.Reader(['en'], gpu=True)
+            self.reader = easyocr.Reader(['en'], gpu=False)
         except Exception:
             self.reader = easyocr.Reader(['en'], gpu=False)
 

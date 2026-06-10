@@ -2,10 +2,11 @@ easyocr
 rapidfuzz
 firebase-admin
 pandas
-opencv-python
+opencv-python-headless
 pillow
 numpy
 flask
 flask-cors
 python-dotenv
 requests
+gunicorn
