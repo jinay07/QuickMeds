@@ -1,3 +1,6 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
 easyocr
 rapidfuzz
 firebase-admin
@@ -10,3 +13,4 @@ flask-cors
 python-dotenv
 requests
 gunicorn
+google-genai

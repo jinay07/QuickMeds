@@ -89,6 +89,9 @@ class FuzzyMatcher:
     def _norm(self, text: str) -> str:
         t = str(text).lower().strip()
         t = re.sub(r'[^a-z0-9\s]', ' ', t)
+        # split digit+unit concatenations: "Crocin500" → "crocin 500"
+        t = re.sub(r'([a-z])(\d)', r'\1 \2', t)
+        t = re.sub(r'(\d)([a-z])', r'\1 \2', t)
         t = re.sub(r'\s+', ' ', t).strip()
         return t
 
@@ -148,6 +151,16 @@ class FuzzyMatcher:
             r_token_set * 0.95,
             r_wratio
         )
+
+        # ── 1.5 Length Penalty ─────────────────────
+        # Prevent short queries (e.g., "aqua") from scoring highly against 
+        # long medicine names (e.g., "Sifasi Aqua 5000IU Injection") just 
+        # because they are a substring/subset.
+        len_q = len(query_norm)
+        len_c = len(cand_norm)
+        if len_q > 0 and len_q < len_c:
+            length_factor = 0.5 + 0.5 * (len_q / len_c)
+            fuzzy_score = fuzzy_score * length_factor
 
         # ── 2. Prefix bonus ────────────────────────
         q3 = query_norm[:3]
@@ -213,6 +226,12 @@ class FuzzyMatcher:
         query_text = " ".join(item["text"] for item in top_candidates)
         query_norm = self._norm(query_text)
         query_meta = metaphone_key(query_norm)
+
+        # Guard: if the entire query is purely numeric (e.g., "500", "650")
+        # it cannot uniquely identify a medicine — return None immediately.
+        if re.fullmatch(r'[\d\s]+', query_norm):
+            print(f"[Matcher] Rejected purely numeric query: '{query_norm}'")
+            return None
 
         avg_ocr_conf = sum(
             item["confidence"] for item in cleaned_candidates

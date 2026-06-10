@@ -15,7 +15,7 @@ import re
 # =========================================
 
 STOPWORDS = {
-    # packaging / legal
+    # packaging / legal / dosage forms
     "warning", "storage", "dosage", "physician", "children", "child",
     "reach", "keep", "below", "store", "stored", "dry", "place",
     "composition", "tablet", "tablets", "capsule", "capsules",
@@ -23,6 +23,16 @@ STOPWORDS = {
     "manufactured", "manufacturer", "batch", "retail",
     "schedule", "prescription", "chemist", "pharmacist",
     "doctor", "dosageas", "directed", "warningkeep",
+    "injection", "injections", "injectable", "syrup", "suspension",
+    "drops", "eye", "ear", "nasal", "ointment", "cream", "gel", "solution",
+    "spray", "inhaler", "powder", "sachet", "mouthwash", "gargle", "lotion",
+    # conversational / UI noise
+    "yes", "no", "ok", "okay", "true", "false", "good", "new", "free",
+    "details", "help", "info", "information", "select", "options", "choose",
+    "search", "find", "please", "thank", "thanks", "scan", "scanner", "camera",
+    "image", "upload", "photo", "pic", "picture", "file", "text", "read",
+    "app", "application", "mobile", "phone", "device", "online", "order",
+    "cart", "buy", "price", "cost", "rupees", "rs", "money", "pay", "payment",
     # common filler words
     "with", "and", "for", "from", "this", "that", "only",
     "under", "over", "your", "have", "been", "will", "may",
@@ -30,6 +40,11 @@ STOPWORDS = {
     "after", "food", "water", "use", "uses", "used",
     # units (keep the number, drop the unit word)
     "mg", "ml", "gm", "mcg", "iu",
+    # regulatory / label prefixes
+    "rx", "mfg", "mfd", "exp", "expiry", "lot", "license",
+    "reg", "lic", "not", "the", "are", "all",
+    # standalone prefix words that create false matches (e.g. "co-" stripped to "co")
+    "co", "de", "re",
 }
 
 
@@ -39,6 +54,8 @@ STOPWORDS = {
 
 def normalize(text: str) -> str:
     t = text.lower().strip()
+    # strip currency symbols and price markers before any other processing
+    t = re.sub(r'[₹$€£¥]', ' ', t)
     # remove special chars except spaces
     t = re.sub(r'[^a-z0-9\s]', ' ', t)
     # normalize spaces
@@ -52,10 +69,25 @@ def normalize(text: str) -> str:
 # NOISE PATTERN DETECTORS
 # =========================================
 
+# Regex patterns for noise detected before normalization
+_DATE_PATTERN = re.compile(
+    r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s*\d{2,4}\b'
+    r'|\b\d{1,2}[/\-.\s]\d{1,2}[/\-.\s]\d{2,4}\b'   # 12/06/2026
+    r'|\b(mfg|mfd|exp|expiry|manufacture)[:\s.]*\d',   # MFG: 2024
+    re.IGNORECASE
+)
+
+_PRICE_PATTERN = re.compile(
+    r'(^|\s)(rs\.?\s*\d+|\d+\.\d{2})($|\s)',           # Rs.250 or 12.50
+    re.IGNORECASE
+)
+
+
 def is_random_uppercase_noise(raw_text: str) -> bool:
     """
     Catches OCR junk like 'M Wa Ma H K M', 'U F M', etc.
     Heuristic: mostly short tokens, lots of single uppercase letters.
+    Safe-guards against dropping valid ALL-CAPS medicine names like 'DOLO' or 'ORS'.
     """
     tokens = raw_text.strip().split()
     if not tokens:
@@ -64,12 +96,26 @@ def is_random_uppercase_noise(raw_text: str) -> bool:
     single_upper = sum(1 for t in tokens if len(t) == 1 and t.isupper())
     short_tokens = sum(1 for t in tokens if len(t) <= 2)
 
+    # If the text is a single ALL-CAPS token of 3+ chars, it could be a real
+    # medicine name (e.g., "DOLO", "ORS", "ENO") — do NOT treat it as noise.
+    if len(tokens) == 1 and len(tokens[0]) >= 3 and tokens[0].isupper():
+        return False
+
     # If most tokens are tiny AND we have several single-letter caps → noise
     if single_upper >= 2:
         return True
     if len(tokens) >= 3 and short_tokens / len(tokens) > 0.6:
         return True
 
+    return False
+
+
+def is_date_or_price(raw_text: str) -> bool:
+    """Returns True if the raw text looks like a date, MFG/EXP label, or price."""
+    if _DATE_PATTERN.search(raw_text):
+        return True
+    if _PRICE_PATTERN.search(raw_text):
+        return True
     return False
 
 
@@ -170,6 +216,10 @@ def clean_text(ocr_results: list, image_dims: dict = None, min_confidence: float
 
         # ── catch random uppercase noise early ──
         if is_random_uppercase_noise(raw_text):
+            continue
+
+        # ── drop date / price strings before any further processing ──
+        if is_date_or_price(raw_text):
             continue
 
         # ── normalise ──

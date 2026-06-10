@@ -1,7 +1,8 @@
 import os
 import requests
 import json
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from config import GEMINI_API_KEY
 
 api_key = os.environ.get("GEMINI_API_KEY")
@@ -32,7 +33,8 @@ CRITICAL RULES FOR EXTRACTION:
 4. DO NOT OVERCORRECT LOCAL BRANDS: If a word looks like a local brand (e.g., 'Aporin', 'Supracal', 'Zifam'), DO NOT 'correct' it to a famous international drug like 'Aspirin'. Trust the OCR spelling if it forms a deliberate word.
 5. FIX OBVIOUS TYPOS: You may fix clear OCR scanner errors (e.g., 'Pqraceta' -> 'Paracetamol', '0' to 'O', removing stray '|' or ',').
 6. DROP NOISE: Ignore random generic packaging text like 'Tablets', 'Capsules', 'Rx', 'Mfg Lic', 'Keep out of reach'.
-7. OUTPUT FORMAT: Return ONLY the final medicine name string. Absolutely no quotes, no markdown, no explanations.
+7. NO MEDICINE FOUND: If the fragments contain only generic words, conversational text, UI strings, warnings, or random garbage, and do not contain any recognizable medicine brand name, active composition, or product name, output exactly 'None'. Do not guess a medicine name if none is present.
+8. OUTPUT FORMAT: Return ONLY the final medicine name string. Absolutely no quotes, no markdown, no explanations. Do not explain your choice. If you output 'None', output only 'None' without any surrounding text.
 
 Possible medicine/product names:
 {candidates_text}"""
@@ -127,23 +129,17 @@ def get_chat_response(user_message: str, history: list, user_context: dict) -> s
     """
     try:
         # Obtain key from config
-        api_key = GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
-        if not api_key:
+        key = GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+        if not key:
             print("[AI Support] GEMINI_API_KEY not found.")
             return "I'm having trouble connecting right now. Please try again in a moment."
-
-        # Configure Generative AI
-        genai.configure(api_key=api_key)
 
         # Build final system prompt with live data
         live_data_section = f"\n\nLIVE DATA:\n{json.dumps(user_context, indent=2)}"
         full_system = BASE_SYSTEM_PROMPT + live_data_section
 
-        # Instantiate Gemini 3.5 Flash Model
-        model = genai.GenerativeModel(
-            model_name='gemini-3.5-flash',
-            system_instruction=full_system
-        )
+        # Instantiate new google-genai client
+        client = genai.Client(api_key=key)
 
         # Format history to the SDK's expected structure
         formatted_history = []
@@ -151,25 +147,30 @@ def get_chat_response(user_message: str, history: list, user_context: dict) -> s
             role = msg.get("role")
             if role == "assistant":
                 role = "model"
-            
+
             parts_data = msg.get("parts", [])
             parts = []
             for p in parts_data:
                 if isinstance(p, dict) and "text" in p:
-                    parts.append({"text": p["text"]})
+                    parts.append(types.Part(text=p["text"]))
                 elif isinstance(p, str):
-                    parts.append({"text": p})
-            
+                    parts.append(types.Part(text=p))
+
             if role and parts:
-                formatted_history.append({
-                    "role": role,
-                    "parts": parts
-                })
+                formatted_history.append(
+                    types.Content(role=role, parts=parts)
+                )
 
         # Start chat session and send the current message
-        chat = model.start_chat(history=formatted_history)
+        chat = client.chats.create(
+            model="gemini-3.5-flash",
+            config=types.GenerateContentConfig(
+                system_instruction=full_system,
+            ),
+            history=formatted_history,
+        )
         response = chat.send_message(user_message)
-        
+
         return response.text if response and response.text else "I'm having trouble connecting right now. Please try again in a moment."
 
     except Exception as e:

@@ -54,6 +54,16 @@ def scan_medicine():
     image_bytes = file.read()
 
     # =========================
+    # FILE SIZE GUARD (prevent OOM on large uploads)
+    # =========================
+    MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB cap
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        return jsonify({
+            "success": False,
+            "message": "Image too large. Please upload an image smaller than 10MB."
+        }), 413
+
+    # =========================
     # OCR
     # =========================
     try:
@@ -119,7 +129,7 @@ def scan_medicine():
     details        = match_result["details"] if match_result else {}
     suggestions    = match_result.get("suggestions", []) if match_result else []
 
-    if match_type in ("exact", "fuzzy") and score >= 85:
+    if match_type in ("exact", "fuzzy") and score >= 93:
         # High confidence, trust RapidFuzz CSV matching, look up in Firebase using CSV match
         firebase_data = search_medicine_firebase(corrected_name)
     else:
@@ -127,11 +137,18 @@ def scan_medicine():
         top_3_texts = [c["text"] for c in cleaned_chunks[:3]]
         fallback_name = ai_fallback_correction(top_3_texts)
         
-        if fallback_name:
+        if fallback_name and fallback_name.lower().strip() != "none":
             ai_corrected = True
             corrected_name = fallback_name
             # Direct Firebase lookup using Gemini's output
             firebase_data = search_medicine_firebase(fallback_name)
+        else:
+            # Gemini confirmed no medicine found, or failed
+            ai_corrected = False
+            if fallback_name and fallback_name.lower().strip() == "none":
+                corrected_name = ""
+                firebase_data = None
+                match_type = "suggestions"
 
     # =========================
     # PRIORITY: Firebase > CSV
