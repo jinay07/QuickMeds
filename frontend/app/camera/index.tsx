@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
+  Animated,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useNavigation } from 'expo-router';
@@ -57,6 +58,10 @@ export default function CameraScreen() {
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [showResultModal, setShowResultModal] = useState<boolean>(false);
   const cameraRef = useRef<any>(null);
+  const scanLineAnim = useRef(new Animated.Value(0)).current;
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const isUserRetakeRef = useRef(false);
+  const [autoScanNext, setAutoScanNext] = useState(false);
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -76,6 +81,9 @@ export default function CameraScreen() {
         });
         if (photo && photo.uri) {
           setImage(photo.uri);
+          if (autoScanNext) {
+            setPhotoUsed(true);
+          }
         }
       } catch (error) {
         console.error('Error capturing photo:', error);
@@ -102,6 +110,9 @@ export default function CameraScreen() {
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setImage(result.assets[0].uri);
+        if (autoScanNext) {
+          setPhotoUsed(true);
+        }
       }
     } catch (error) {
       console.error('Error picking image:', error);
@@ -120,10 +131,11 @@ export default function CameraScreen() {
 
     setIsScanning(true);
     setScanResult(null);
+    isUserRetakeRef.current = false;
 
     // Abort the request automatically after 60 seconds
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000);
+    abortControllerRef.current = new AbortController();
+    const timeoutId = setTimeout(() => abortControllerRef.current?.abort(), 60000);
 
     try {
       const formData = new FormData();
@@ -140,7 +152,7 @@ export default function CameraScreen() {
       const response = await fetch(OCR_API_URL, {
         method: 'POST',
         body: formData,
-        signal: controller.signal,
+        signal: abortControllerRef.current.signal,
       });
 
       clearTimeout(timeoutId);
@@ -152,10 +164,17 @@ export default function CameraScreen() {
       if (textToSearch) {
         router.replace({ pathname: '/search', params: { q: textToSearch } });
       } else {
-        Alert.alert('Scan Result', data.message || 'No text could be read from the image.');
+        // Nothing detected — go to search screen to show the custom not-found UI
+        router.replace({ pathname: '/search', params: { ocrFailed: 'true' } });
       }
     } catch (error: any) {
       clearTimeout(timeoutId);
+
+      // If user aborted to retake, exit silently without alert or loading stop (which is handled by handleClickAgain)
+      if (isUserRetakeRef.current) {
+        return;
+      }
+
       console.error('OCR API error:', error);
 
       if (error?.name === 'AbortError') {
@@ -172,7 +191,9 @@ export default function CameraScreen() {
         );
       }
     } finally {
-      setIsScanning(false);
+      if (!isUserRetakeRef.current) {
+        setIsScanning(false);
+      }
     }
   };
 
@@ -180,7 +201,31 @@ export default function CameraScreen() {
     setImage(null);
     setPhotoUsed(false);
     setScanResult(null);
+    setAutoScanNext(false); // Make sure it doesn't auto-scan on manual retake
   };
+
+  const handleClickAgain = () => {
+    isUserRetakeRef.current = true;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    setImage(null);
+    setPhotoUsed(false);
+    setScanResult(null);
+    setIsScanning(false);
+    setAutoScanNext(true); // Flag to automatically scan the next taken photo
+  };
+
+  // Auto-scan when returning with autoScanNext flag and a new photo
+  useEffect(() => {
+    if (image && photoUsed && autoScanNext) {
+      setAutoScanNext(false);
+      // Give UI a tiny bit of time to render the image before blocking with scan
+      setTimeout(() => {
+        handleSearchMedicinePress();
+      }, 50);
+    }
+  }, [image, photoUsed, autoScanNext]);
 
   const handleCrossIcon = () => {
     if (photoUsed) {
@@ -199,6 +244,21 @@ export default function CameraScreen() {
       headerShown: false,
     });
   }, [navigation, photoUsed]);
+
+  // Scanning line sweeps up and down over the image while isScanning is true
+  useEffect(() => {
+    if (isScanning) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(scanLineAnim, { toValue: 1, duration: 1800, useNativeDriver: true }),
+          Animated.timing(scanLineAnim, { toValue: 0, duration: 1800, useNativeDriver: true }),
+        ])
+      ).start();
+    } else {
+      scanLineAnim.stopAnimation();
+      scanLineAnim.setValue(0);
+    }
+  }, [isScanning]);
 
   if (hasPermission === null) {
     return (
@@ -255,6 +315,30 @@ export default function CameraScreen() {
             <View style={styles.photoDisplayArea}>
               <View style={styles.photoDisplayWrapper}>
                 <Image source={{ uri: image || '' }} style={styles.usedPhotoImage} />
+                {/* Scanning laser line overlay */}
+                {isScanning && (
+                  <Animated.View
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      height: 3,
+                      backgroundColor: Colors.light.primary,
+                      opacity: 0.9,
+                      transform: [{
+                        translateY: scanLineAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, SCREEN_WIDTH - 3],
+                        }),
+                      }],
+                      shadowColor: Colors.light.primary,
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 1,
+                      shadowRadius: 10,
+                      elevation: 6,
+                    }}
+                  />
+                )}
               </View>
               <Text style={styles.scanHintText}>
                 Point at medicine packaging, strip, or label
@@ -262,31 +346,43 @@ export default function CameraScreen() {
             </View>
 
             <View style={styles.photoUsedActions}>
-              <TouchableOpacity
-                style={[styles.searchMedicineButton, isScanning && styles.searchMedicineButtonDisabled]}
-                onPress={handleSearchMedicinePress}
-                disabled={isScanning}
-              >
-                {isScanning ? (
-                  <>
-                    <ActivityIndicator size="small" color="#fff" style={{ marginRight: 10 }} />
-                    <Text style={styles.searchMedicineText}>Scanning...</Text>
-                  </>
-                ) : (
-                  <>
+              {isScanning ? (
+                <View style={{ alignItems: 'center', paddingVertical: 8, width: '100%' }}>
+                  <Text style={[styles.searchMedicineText, { color: Colors.light.primary, fontSize: 18, marginBottom: 4 }]}>
+                    Searching for your medicine...
+                  </Text>
+                  <Text style={{ color: '#555', fontSize: 16, fontWeight: '500', marginBottom: 24 }}>
+                    Hang tight!
+                  </Text>
+                  
+                  <TouchableOpacity onPress={handleClickAgain} style={{ padding: 10 }}>
+                    <Text style={{ color: '#555', fontSize: 15, fontWeight: '500' }}>
+                      Not a clear image?{' '}
+                      <Text style={{ color: Colors.light.primary, textDecorationLine: 'underline', fontWeight: '600' }}>
+                        Click again
+                      </Text>
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <TouchableOpacity
+                    style={styles.searchMedicineButton}
+                    onPress={handleSearchMedicinePress}
+                  >
                     <Text style={styles.searchMedicineText}>Search Medicine</Text>
                     {isIOS ? (
                       <Ionicons name="search" size={20} color="#fff" style={styles.searchMedicineIcon} />
                     ) : (
                       <MaterialCommunityIcons name="magnify" size={20} color="#fff" style={styles.searchMedicineIcon} />
                     )}
-                  </>
-                )}
-              </TouchableOpacity>
+                  </TouchableOpacity>
 
-              <TouchableOpacity style={styles.retakeButton} onPress={handleTakeAgain}>
-                <Text style={styles.retakeButtonText}>Retake Photo</Text>
-              </TouchableOpacity>
+                  <TouchableOpacity style={styles.retakeButton} onPress={handleTakeAgain}>
+                    <Text style={styles.retakeButtonText}>Retake Photo</Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
 
             <SafeAreaView edges={['bottom']} style={styles.whiteSafeAreaBottom} />
@@ -721,7 +817,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   retakeButton: {
-    paddingVertical: 10,
+    paddingVertical: 14,   // same height as searchMedicineButton
     paddingHorizontal: 24,
     borderRadius: 25,
     borderWidth: 1.5,

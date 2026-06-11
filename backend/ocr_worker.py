@@ -43,21 +43,30 @@ def main():
 
         height, width = img.shape[:2]
 
-        # --- Aggressively downscale large images ---
-        # This significantly reduces memory used during EasyOCR inference
-        # without meaningfully hurting accuracy on medicine labels
-        MAX_DIM = 1280
-        if max(height, width) > MAX_DIM:
-            scale = MAX_DIM / max(height, width)
-            new_w = int(width * scale)
-            new_h = int(height * scale)
-            img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-            height, width = img.shape[:2]
-            print(f"[OCRWorker] Downscaled image to {width}x{height}", file=sys.stderr)
+        # --- Preprocessing for better accuracy ---
+        # 1. Convert to grayscale and back for denoising (handles blurry images)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        denoised = cv2.fastNlMeansDenoising(gray, h=10)
+        img_processed = cv2.cvtColor(denoised, cv2.COLOR_GRAY2BGR)
 
-        # --- Load EasyOCR (uses default ~/.EasyOCR model cache from build step) ---
+        # 2. Sharpen — improves text edges on blurry medicine labels
+        kernel = np.array([[0, -1, 0], [-1, 5, -1], [0, -1, 0]])
+        img_processed = cv2.filter2D(img_processed, -1, kernel)
+
+        # --- Load EasyOCR at full resolution (no artificial downscale) ---
+        # paragraph=False gives better per-word bounding boxes
+        # min_size=10 catches small text on labels
+        # contrast_ths=0.1, adjust_contrast=0.5 helps faded/low-contrast labels
         reader = easyocr.Reader(['en'], gpu=False, verbose=False)
-        results = reader.readtext(img)
+        results = reader.readtext(
+            img_processed,
+            paragraph=False,
+            min_size=10,
+            contrast_ths=0.1,
+            adjust_contrast=0.5,
+            text_threshold=0.6,
+            low_text=0.3,
+        )
 
         extracted = []
         for (bbox, text, prob) in results:
@@ -74,7 +83,7 @@ def main():
         }
 
         # Explicit cleanup before exit
-        del img, nparr, reader, results
+        del img, img_processed, nparr, reader, results
         gc.collect()
 
         sys.stdout.write(json.dumps(output))

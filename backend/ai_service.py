@@ -191,7 +191,7 @@ def get_chat_response(user_message: str, history: list, user_context: dict, rout
 
         # Start chat session and send the current message
         chat = client.chats.create(
-            model="gemini-3.5-flash",
+            model="gemini-1.5-flash",
             config=types.GenerateContentConfig(
                 system_instruction=full_system,
             ),

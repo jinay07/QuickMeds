@@ -43,17 +43,29 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
     image_b64 = base64.b64encode(image_bytes).decode('utf-8')
 
     prompt = (
-        "You are an OCR engine for medicine packages. "
-        "Extract ALL text visible in this image. "
-        "Return ONLY a valid JSON array of text strings, in order from "
-        "most prominent/largest text first to least prominent. "
-        "No explanations. No markdown. Just the JSON array.\n\n"
-        'Example: ["Crocin", "650mg", "Paracetamol Tablets", "GlaxoSmithKline"]'
+        "You are a specialized OCR engine for a medicine app. "
+        "The image may be either:\n"
+        "  A) A medicine package/label (printed text, brand name, dosage, composition)\n"
+        "  B) A doctor's handwritten prescription (medicine names, dosage, frequency)\n\n"
+        "Your task: Extract ALL text visible in the image.\n\n"
+        "RULES:\n"
+        "1. Return ONLY a valid JSON array of text strings.\n"
+        "2. Order from most prominent/largest text FIRST to smallest text LAST.\n"
+        "3. For medicine labels: include brand name, strength (e.g. '650mg'), "
+        "composition, and manufacturer.\n"
+        "4. For prescriptions: extract each medicine name separately. "
+        "Include dosage and frequency if clearly written (e.g. '1-0-1', 'BD', 'TDS').\n"
+        "5. Fix obvious OCR artifacts (e.g. '0' vs 'O', 'l' vs '1') using medical context.\n"
+        "6. DO NOT include packaging noise like barcodes, random symbols, or pure numbers "
+        "with no context.\n"
+        "7. No explanations. No markdown. Just the JSON array.\n\n"
+        'Example for label: ["Dolo", "650mg", "Paracetamol", "Micro Labs"]\n'
+        'Example for prescription: ["Tab Augmentin 625", "BD x 5 days", "Tab Crocin 500", "SOS"]'
     )
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-3.5-flash:generateContent?key={api_key}"
+        f"gemini-1.5-flash:generateContent?key={api_key}"
     )
     payload = {
         "contents": [{
@@ -88,6 +100,10 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
             time.sleep(wait)
             continue
         break
+        
+    if resp.status_code != 200:
+        print(f"[GeminiOCR] Error response: {resp.text}")
+        
     resp.raise_for_status()
 
     data = resp.json()

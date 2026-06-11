@@ -4,6 +4,7 @@
 
 import sys
 import os
+import requests
 
 sys.path.insert(
     0,
@@ -93,13 +94,25 @@ def scan_medicine():
         raw_results = ocr_output["results"]
         image_dims  = ocr_output["dimensions"]
         print(f"[Scan-Medicine] OCR extraction finished. Found {len(raw_results)} text entries.")
+    except requests.exceptions.HTTPError as e:
+        print(f"[Scan-Medicine] OCR rate limit or API error: {str(e)}")
+        if e.response is not None and e.response.status_code == 429:
+            return jsonify({
+                "success": False,
+                "message": "OCR service temporarily unavailable due to high demand. Please try again later."
+            }), 503
+        else:
+            return jsonify({
+                "success": False,
+                "message": "OCR service error."
+            }), 503
     except Exception as e:
         print(f"[Scan-Medicine] OCR extraction failed: {str(e)}")
         import traceback
         traceback.print_exc()
         return jsonify({
             "success": False,
-            "message": f"OCR failed: {str(e)}"
+            "message": "Failed to extract text from image."
         }), 500
 
     # =========================

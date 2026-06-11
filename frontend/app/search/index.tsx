@@ -9,15 +9,17 @@ import {
     Text,
     ActivityIndicator,
     Platform,
-    Pressable
+    Pressable,
+    Alert
 } from 'react-native';
-import { useNavigation, useLocalSearchParams } from 'expo-router';
+import { useNavigation, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { collection, getDocs, Firestore } from 'firebase/firestore';
+import { collection, getDocs, Firestore, addDoc, serverTimestamp } from 'firebase/firestore';
 import Fuse, { IFuseOptions } from 'fuse.js';
 import { db } from '../../services/firebase';
 import ProductRowCard from '../../components/ProductRowCard';
 import BackButton from '../../components/BackButton';
+import RequestMedicineModal from '../../components/RequestMedicineModal';
 import { Colors } from '../../constants/Colors';
 
 // Define the product type to fix TypeScript errors
@@ -43,6 +45,7 @@ const categoryColors: Record<string, string> = {
 
 const Search: React.FC = () => {
     const navigation = useNavigation();
+    const router = useRouter();
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [products, setProducts] = useState<Product[]>([]);
     const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
@@ -50,6 +53,13 @@ const Search: React.FC = () => {
     const [isMedicineNotFound, setIsMedicineNotFound] = useState<boolean>(false);
     const [searchedMedicine, setSearchedMedicine] = useState<string>('');
     const [isSearching, setIsSearching] = useState<boolean>(false);
+    const [isOcrFailed, setIsOcrFailed] = useState<boolean>(false);
+
+    // Request Medicine states
+    const [isRequestModalVisible, setIsRequestModalVisible] = useState<boolean>(false);
+    const [requestMedicineName, setRequestMedicineName] = useState<string>('');
+    const [requestDosage, setRequestDosage] = useState<string>('');
+    const [isSubmittingRequest, setIsSubmittingRequest] = useState<boolean>(false);
 
     // Filter states
     const [activeCategory, setActiveCategory] = useState<string | null>(null);
@@ -66,6 +76,7 @@ const Search: React.FC = () => {
     } else if (params && Array.isArray(params.q) && params.q.length > 0) {
         searchParam = params.q[0];
     }
+    const ocrFailedParam = params?.ocrFailed === 'true';
 
     const categories: string[] = [
         "Sports Nutrition",
@@ -95,6 +106,14 @@ const Search: React.FC = () => {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loading, products, searchParam]);
+
+    // Show OCR-failed UI when navigated from camera with ocrFailed=true
+    useEffect(() => {
+        if (ocrFailedParam) {
+            setIsOcrFailed(true);
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ocrFailedParam]);
 
     // Clean up timeout on unmount
     useEffect(() => {
@@ -133,6 +152,32 @@ const Search: React.FC = () => {
             console.error('Error fetching products:', error);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleRequestMedicine = async () => {
+        if (!requestMedicineName.trim()) {
+            Alert.alert('Required', 'Please enter a medicine name.');
+            return;
+        }
+        
+        setIsSubmittingRequest(true);
+        try {
+            await addDoc(collection(db as Firestore, 'requested_medicines'), {
+                name: requestMedicineName.trim(),
+                dosage: requestDosage.trim(),
+                status: 'pending',
+                requestedAt: serverTimestamp(),
+            });
+            Alert.alert('Success', "We've received your request. We'll try to add it soon!", [
+                { text: 'OK', onPress: () => setIsRequestModalVisible(false) }
+            ]);
+            setRequestDosage('');
+        } catch (error) {
+            console.error('Error requesting medicine:', error);
+            Alert.alert('Error', 'Failed to submit request. Please try again.');
+        } finally {
+            setIsSubmittingRequest(false);
         }
     };
 
@@ -178,6 +223,7 @@ const Search: React.FC = () => {
         }
 
         setSearchQuery(query);
+        setIsOcrFailed(false); // user started typing — clear OCR-failed state
 
         // For short inputs or empty string, perform the search immediately
         if (query.length <= 1) {
@@ -198,6 +244,7 @@ const Search: React.FC = () => {
     const handleSearch = (query: string) => {
         setIsMedicineNotFound(false);
         setSearchedMedicine('');
+        setIsOcrFailed(false);
 
         if (query.trim() === '') {
             setFilteredProducts(
@@ -353,6 +400,7 @@ const Search: React.FC = () => {
         setSearchQuery('');
         setIsMedicineNotFound(false);
         setSearchedMedicine('');
+        setIsOcrFailed(false);
 
         // Apply category filter if active
         setFilteredProducts(
@@ -461,7 +509,26 @@ const Search: React.FC = () => {
                     <ActivityIndicator size="large" color={Colors.light.primary} style={styles.loadingIndicator} />
                 ) : (
                     <>
-                        {isMedicineNotFound ? (
+                        {isOcrFailed ? (
+                            <View style={styles.ocrFailedContainer}>
+                                <View style={styles.ocrFailedIconBg}>
+                                    <Ionicons name="warning-outline" size={64} color="#EF4444" />
+                                </View>
+                                <Text style={styles.ocrFailedTitle}>
+                                    We couldn't identify the medicine
+                                </Text>
+                                <Text style={styles.ocrFailedSubtitle}>
+                                    Retry uploading a clearer image or searching by name
+                                </Text>
+                                <TouchableOpacity
+                                    style={styles.ocrRetakeButton}
+                                    onPress={() => router.replace('/camera')}
+                                >
+                                    <Ionicons name="camera-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
+                                    <Text style={styles.ocrRetakeButtonText}>Retake Photo</Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : isMedicineNotFound ? (
                             <View style={styles.notFoundContainer}>
                                 <Ionicons name="medkit-outline" size={64} color="#e0e0e0" />
                                 <Text style={styles.notFoundTitle} numberOfLines={2} ellipsizeMode="tail">
@@ -470,7 +537,13 @@ const Search: React.FC = () => {
                                 <Text style={styles.notFoundMessage}>
                                     We couldn't find this specific medicine in our inventory.
                                 </Text>
-                                <TouchableOpacity style={styles.requestButton}>
+                                <TouchableOpacity 
+                                    style={styles.requestButton}
+                                    onPress={() => {
+                                        setRequestMedicineName(searchedMedicine);
+                                        setIsRequestModalVisible(true);
+                                    }}
+                                >
                                     <Text style={styles.requestButtonText}>Request This Medicine</Text>
                                 </TouchableOpacity>
                             </View>
@@ -527,6 +600,18 @@ const Search: React.FC = () => {
                     </>
                 )}
             </View>
+
+            {/* Request Medicine Modal */}
+            <RequestMedicineModal
+                isVisible={isRequestModalVisible}
+                onClose={() => setIsRequestModalVisible(false)}
+                medicineName={requestMedicineName}
+                onChangeMedicineName={setRequestMedicineName}
+                dosage={requestDosage}
+                onChangeDosage={setRequestDosage}
+                onSubmit={handleRequestMedicine}
+                isSubmitting={isSubmittingRequest}
+            />
         </View>
     );
 };
@@ -730,6 +815,57 @@ const styles = StyleSheet.create({
         fontFamily: 'sora',
         fontSize: 12,
         color: '#555'
+    },
+    ocrFailedContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 32,
+        paddingBottom: 40,
+    },
+    ocrFailedIconBg: {
+        width: 120,
+        height: 120,
+        borderRadius: 60,
+        backgroundColor: '#FEF2F2',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 24,
+    },
+    ocrFailedTitle: {
+        fontFamily: 'sora',
+        fontSize: 20,
+        fontWeight: '700',
+        color: '#1a1a1a',
+        textAlign: 'center',
+        marginBottom: 10,
+    },
+    ocrFailedSubtitle: {
+        fontFamily: 'sora_light',
+        fontSize: 14,
+        color: '#888',
+        textAlign: 'center',
+        lineHeight: 20,
+        marginBottom: 32,
+    },
+    ocrRetakeButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.light.primary,
+        paddingVertical: 14,
+        paddingHorizontal: 28,
+        borderRadius: 25,
+        shadowColor: Colors.light.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 4,
+    },
+    ocrRetakeButtonText: {
+        fontFamily: 'sora',
+        fontSize: 15,
+        fontWeight: '600',
+        color: '#fff',
     }
 });
 
