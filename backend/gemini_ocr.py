@@ -65,7 +65,7 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-1.5-flash:generateContent?key={api_key}"
+        f"gemini-3.5-flash:generateContent?key={api_key}"
     )
     payload = {
         "contents": [{
