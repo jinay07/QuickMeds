@@ -33,31 +33,40 @@ def health():
 
 @app.route('/scan-medicine', methods=['POST'])
 def scan_medicine():
+    print("\n[Scan-Medicine] Request received")
+    print(f"[Scan-Medicine] Content-Length: {request.content_length}")
+    print("[Scan-Medicine] Parsing multipart form files...")
 
     # =========================
     # IMAGE VALIDATION
     # =========================
     if 'image' not in request.files:
+        print("[Scan-Medicine] Validation failed: 'image' not found in request.files")
         return jsonify({
             "success": False,
             "message": "No image uploaded"
         }), 400
 
+    print("[Scan-Medicine] Image file found in request files")
     file = request.files['image']
 
     if file.filename == '':
+        print("[Scan-Medicine] Validation failed: filename is empty")
         return jsonify({
             "success": False,
             "message": "Empty image filename"
         }), 400
 
+    print(f"[Scan-Medicine] Reading image data for filename: {file.filename}")
     image_bytes = file.read()
+    print(f"[Scan-Medicine] Read {len(image_bytes)} bytes")
 
     # =========================
     # FILE SIZE GUARD (prevent OOM on large uploads)
     # =========================
     MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB cap
     if len(image_bytes) > MAX_IMAGE_BYTES:
+        print(f"[Scan-Medicine] File size guard failed: {len(image_bytes)} bytes exceeds 10MB")
         return jsonify({
             "success": False,
             "message": "Image too large. Please upload an image smaller than 10MB."
@@ -66,12 +75,17 @@ def scan_medicine():
     # =========================
     # OCR
     # =========================
+    print("[Scan-Medicine] Getting OCR engine and extracting text...")
     try:
         engine      = get_ocr_engine()
         ocr_output  = engine.extract_text(image_bytes)
         raw_results = ocr_output["results"]
         image_dims  = ocr_output["dimensions"]
+        print(f"[Scan-Medicine] OCR extraction finished. Found {len(raw_results)} text entries.")
     except Exception as e:
+        print(f"[Scan-Medicine] OCR extraction failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return jsonify({
             "success": False,
             "message": f"OCR failed: {str(e)}"
@@ -219,13 +233,14 @@ def scan_medicine():
 def help_chat():
     """
     POST /help-chat
-    Accepts user message, chat history and userId. Returns AI reply.
+    Accepts user message, chat history, userId and optional routes mapping. Returns AI reply.
     """
     try:
         data = request.get_json(silent=True) or {}
         message = data.get("message")
         history = data.get("history")
         user_id = data.get("userId")
+        routes = data.get("routes")
         
         # Validation
         if not message or not user_id:
@@ -238,7 +253,7 @@ def help_chat():
         user_context = get_user_chat_context(user_id)
         
         # 2. Get Gemini response
-        reply = get_chat_response(message, history, user_context)
+        reply = get_chat_response(message, history, user_context, routes)
         
         return jsonify({"reply": reply})
 

@@ -137,9 +137,6 @@ export default function CameraScreen() {
       const response = await fetch(OCR_API_URL, {
         method: 'POST',
         body: formData,
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
       });
 
       const data: ScanResult = await response.json();

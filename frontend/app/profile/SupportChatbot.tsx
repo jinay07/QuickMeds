@@ -35,6 +35,24 @@ import { useChatStore, Message, ChatHistory } from "../../store/chatStore";
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const API_URL = process.env.EXPO_PUBLIC_API_URL || "https://quickmeds-l0dz.onrender.com";
 
+const APP_ROUTES = {
+  Camera: "/camera",
+  Search: "/search",
+  Cart: "/cart",
+  Home: "/(tabs)/home",
+  Profile: "/(tabs)/account",
+  Orders: "/profile/OrderHistory",
+  ManageAddress: "/profile/ManageAddress",
+  EditProfile: "/profile/EditProfile",
+  Wallet: "/profile/Wallet",
+  Notifications: "/profile/Notifications",
+  Prescriptions: "/profile/Prescriptions",
+  ReferAndEarn: "/profile/ReferAndEarn",
+  SavedForLater: "/profile/SavedItems",
+  SetRefund: "/profile/RefundSettings",
+  Legal: "/profile/Legal",
+};
+
 // Reanimated dot for the typing indicator
 const TypingDot = ({ delay }: { delay: number }) => {
   const opacity = useSharedValue(0.3);
@@ -182,7 +200,8 @@ export default function NeedHelp() {
         body: JSON.stringify({
           message: trimmedText,
           history: historyToSend,
-          userId: currentUser.uid
+          userId: currentUser.uid,
+          routes: APP_ROUTES
         })
       });
 

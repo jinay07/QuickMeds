@@ -62,6 +62,24 @@ Possible medicine/product names:
         return ""
 
 
+DEFAULT_ROUTES = {
+    "Camera": "/camera",
+    "Search": "/search",
+    "Cart": "/cart",
+    "Home": "/(tabs)/home",
+    "Profile": "/(tabs)/account",
+    "Orders": "/profile/OrderHistory",
+    "Manage Address": "/profile/ManageAddress",
+    "Edit Profile": "/profile/EditProfile",
+    "Wallet": "/profile/Wallet",
+    "Notifications": "/profile/Notifications",
+    "Prescriptions": "/profile/Prescriptions",
+    "Refer & Earn": "/profile/ReferAndEarn",
+    "Saved For Later": "/profile/SavedItems",
+    "Set Refund": "/profile/RefundSettings",
+    "Legal": "/profile/Legal",
+}
+
 BASE_SYSTEM_PROMPT = """You are QuickMeds Assistant, a helpful and calm AI support agent built into the QuickMeds app.
 
 ABOUT QUICKMEDS APP LAYOUT & FEATURES:
@@ -90,30 +108,16 @@ You must provide ACCURATE locations for app components. NEVER guess a location. 
 
 NAVIGATION LINKS (CRITICAL RULE):
 When mentioning ANY section of the app, you MUST wrap the word in a markdown link using these exact paths so the user can tap it to navigate:
-- Camera: `[Camera](/camera)`
-- Search: `[Search](/search)`
-- Cart: `[Cart](/cart)`
-- Home: `[Home](/(tabs)/home)`
-- Profile: `[Profile](/(tabs)/account)`
-- Orders: `[Orders](/profile_screens/Orders)`
-- Manage Address: `[Manage Address](/profile_screens/ManageAddress)`
-- Edit Profile: `[Edit Profile](/profile_screens/Edit)`
-- Wallet: `[Wallet](/profile_screens/Wallet)`
-- Notifications: `[Notifications](/profile_screens/Notifications)`
-- Prescriptions: `[Prescriptions](/profile_screens/Prescriptions)`
-- Refer & Earn: `[Refer & Earn](/profile_screens/ReferAndEarn)`
-- Saved For Later: `[Saved For Later](/profile_screens/SavedForLater)`
-- Set Refund: `[Set Refund](/profile_screens/SetRefund)`
-- Legal: `[Legal](/profile_screens/Legal)`
+{navigation_links}
 
-Example: "Open the [Camera](/camera) at the top of the app beside the search bar." or "Check your [Wallet](/profile_screens/Wallet) in the Profile tab."
+Example: "Open the [Camera](/camera) at the top of the app beside the search bar." or "Check your [Wallet](/profile/Wallet) in the Profile tab."
 
 HOW TO HANDLE DIFFERENT TYPES OF QUESTIONS:
 1. ORDER QUESTIONS:
    - The user's recent orders are provided in the LIVE DATA section below.
    - Always reference actual order data: status, ETA, medicine names.
    - If asked about a specific order and it appears in LIVE DATA, answer using that data.
-   - If not in LIVE DATA, guide them to `[Orders](/profile_screens/Orders)`.
+   - If not in LIVE DATA, guide them to [Orders](/profile/OrderHistory).
 2. TONE & FORMAT (CRITICAL):
    - You MUST keep responses extremely concise. Use bullet points for steps.
    - Be calm, warm, efficient, and modern.
@@ -125,7 +129,7 @@ HARD RULES:
 LIVE DATA WILL BE APPENDED BELOW THIS LINE ON EVERY REQUEST."""
 
 
-def get_chat_response(user_message: str, history: list, user_context: dict) -> str:
+def get_chat_response(user_message: str, history: list, user_context: dict, routes: dict = None) -> str:
     """
     Sends chat history and the user message to Gemini model, including user context in system prompt.
     """
@@ -136,9 +140,31 @@ def get_chat_response(user_message: str, history: list, user_context: dict) -> s
             print("[AI Support] GEMINI_API_KEY not found.")
             return "I'm having trouble connecting right now. Please try again in a moment."
 
+        # Merge dynamic routes from frontend
+        active_routes = DEFAULT_ROUTES.copy()
+        if routes and isinstance(routes, dict):
+            for k, v in routes.items():
+                if v:
+                    # Map camelCase frontend keys to matches in our prompt system
+                    mapped_key = k
+                    if k == "ManageAddress": mapped_key = "Manage Address"
+                    elif k == "EditProfile": mapped_key = "Edit Profile"
+                    elif k == "ReferAndEarn": mapped_key = "Refer & Earn"
+                    elif k == "SavedForLater": mapped_key = "Saved For Later"
+                    elif k == "SetRefund": mapped_key = "Set Refund"
+                    active_routes[mapped_key] = v
+
+        # Construct navigation links list
+        navigation_links_str = "\n".join(
+            f"- {name}: `[{name}]({path})`" for name, path in active_routes.items()
+        )
+        
+        # Format the system prompt with active navigation links
+        formatted_system_prompt = BASE_SYSTEM_PROMPT.format(navigation_links=navigation_links_str)
+
         # Build final system prompt with live data
         live_data_section = f"\n\nLIVE DATA:\n{json.dumps(user_context, indent=2)}"
-        full_system = BASE_SYSTEM_PROMPT + live_data_section
+        full_system = formatted_system_prompt + live_data_section
 
         # Instantiate new google-genai client
         client = genai.Client(api_key=key)
