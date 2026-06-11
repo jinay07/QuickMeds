@@ -15,6 +15,7 @@ frontend/expo-env.d.ts
 backend/__pycache__/
 backend/.env
 backend/outputs/
+backend/easyocr_models/
 
 # Root/Global Ignores
 .DS_Store
