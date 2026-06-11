@@ -5,12 +5,14 @@ Used on Render (512MB free tier) where PyTorch/EasyOCR cannot fit in memory.
 Returns the same dict format as ocr_worker.py so the rest of the pipeline
 (text_cleaner → fuzzy_matcher) works identically for both codepaths.
 
+Model: gemini-3.5-flash (same as the chatbot, consistent API key usage).
 EasyOCR remains in the codebase (ocr_worker.py) and works when running
 locally or on a server with enough RAM (>= 1GB).
 """
 import os
 import base64
 import json
+import time
 import requests
 
 
@@ -51,7 +53,7 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.0-flash:generateContent?key={api_key}"
+        f"gemini-3.5-flash:generateContent?key={api_key}"
     )
     payload = {
         "contents": [{
@@ -71,12 +73,21 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
         }
     }
 
-    resp = requests.post(
-        url,
-        json=payload,
-        headers={"Content-Type": "application/json"},
-        timeout=30
-    )
+    # Retry up to 3 times on 429 (rate limit) with exponential backoff
+    resp = None
+    for attempt in range(3):
+        resp = requests.post(
+            url,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=30
+        )
+        if resp.status_code == 429:
+            wait = (attempt + 1) * 3  # 3s, 6s, 9s
+            print(f"[GeminiOCR] Rate limited (429). Retrying in {wait}s... (attempt {attempt+1}/3)")
+            time.sleep(wait)
+            continue
+        break
     resp.raise_for_status()
 
     data = resp.json()
