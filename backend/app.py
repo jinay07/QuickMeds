@@ -22,6 +22,17 @@ from ai_service import ai_fallback_correction, get_chat_response
 app = Flask(__name__)
 CORS(app)
 
+# Reject uploads larger than 8MB at the Flask layer immediately (HTTP 413)
+# This prevents gunicorn worker from stalling on sock.recv() for oversized images
+app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024  # 8 MB
+
+@app.errorhandler(413)
+def too_large(e):
+    return jsonify({
+        "success": False,
+        "message": "Image too large. Please use an image under 8MB."
+    }), 413
+
 
 @app.route('/health', methods=['GET'])
 def health():
