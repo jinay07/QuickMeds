@@ -1,16 +1,10 @@
 # =========================
 # fuzzy_matcher.py
-# Multi-strategy medicine matching:
-#   1. Normalization
-#   2. Rapidfuzz (WRatio, partial_ratio, token_set_ratio)
-#   3. Phonetic (Soundex + simplified Metaphone)
-#   4. Prefix / substring
-#   5. Ensemble weighted score
-#   6. Tiered output: exact / fuzzy / suggestions
+# Multi-strategy medicine matching — uses Python csv (no pandas) to save ~80MB RAM
 # =========================
 
 from rapidfuzz import process, fuzz
-import pandas as pd
+import csv
 import re
 
 from config import MEDICINES_CSV_PATH
@@ -96,33 +90,33 @@ class FuzzyMatcher:
         return t
 
     # ------------------------------------------
-    # LOAD CSV
+    # LOAD CSV (using stdlib csv — no pandas needed)
     # ------------------------------------------
     def load_data(self):
         try:
-            df = pd.read_csv(MEDICINES_CSV_PATH)
+            with open(MEDICINES_CSV_PATH, newline='', encoding='utf-8', errors='replace') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    name = str(row.get("Medicine Name", "")).strip()
+                    if not name:
+                        continue
 
-            for _, row in df.iterrows():
-                name = str(row.get("Medicine Name", "")).strip()
-                if not name:
-                    continue
+                    norm = self._norm(name)
 
-                norm = self._norm(name)
+                    self.medicines_list.append(name)
+                    self.normalized_list.append(norm)
 
-                self.medicines_list.append(name)
-                self.normalized_list.append(norm)
+                    self.medicine_dict[name] = {
+                        "name":         name,
+                        "generic":      str(row.get("Composition",  "")).strip(),
+                        "manufacturer": str(row.get("Manufacturer", "")).strip(),
+                        "uses":         str(row.get("Uses",         "")).strip(),
+                    }
 
-                self.medicine_dict[name] = {
-                    "name":         name,
-                    "generic":      str(row.get("Composition",  "")).strip(),
-                    "manufacturer": str(row.get("Manufacturer", "")).strip(),
-                    "uses":         str(row.get("Uses",         "")).strip(),
-                }
-
-                # build phonetic index on the first word (brand token)
-                first_token = norm.split()[0] if norm.split() else norm
-                sdx = soundex(first_token)
-                self.phonetic_index.setdefault(sdx, []).append(name)
+                    # build phonetic index on the first word (brand token)
+                    first_token = norm.split()[0] if norm.split() else norm
+                    sdx = soundex(first_token)
+                    self.phonetic_index.setdefault(sdx, []).append(name)
 
             print(f"[FuzzyMatcher] Loaded {len(self.medicines_list)} medicines.")
 
@@ -153,9 +147,6 @@ class FuzzyMatcher:
         )
 
         # ── 1.5 Length Penalty ─────────────────────
-        # Prevent short queries (e.g., "aqua") from scoring highly against 
-        # long medicine names (e.g., "Sifasi Aqua 5000IU Injection") just 
-        # because they are a substring/subset.
         len_q = len(query_norm)
         len_c = len(cand_norm)
         if len_q > 0 and len_q < len_c:
@@ -187,48 +178,27 @@ class FuzzyMatcher:
         # ── 5. Metaphone bonus ─────────────────────
         meta_bonus = 5 if (query_meta and cand_meta and query_meta == cand_meta) else 0
 
-        # Cap the total so that bonuses can't create an "exact" match out of a poor base score
         total = fuzzy_score + prefix_bonus + sub_bonus + phonetic_bonus + meta_bonus
-        
-        # If the base fuzzy_score is low, it shouldn't ever be considered an "exact" match
+
         if fuzzy_score < 75:
             total = min(total, 80.0)
         else:
             total = min(total, 100.0)
-            
+
         return total
 
     # ------------------------------------------
     # MAIN MATCH — returns tiered result
     # ------------------------------------------
     def match(self, cleaned_candidates: list, top_n: int = 5) -> dict | None:
-        """
-        Args:
-            cleaned_candidates: list of dicts {"text": str, "confidence": float}
-            top_n: max similar suggestions to return
-
-        Returns dict:
-            {
-              "match_type":     "exact" | "fuzzy" | "suggestions",
-              "corrected_name": str,
-              "score":          float,
-              "details":        dict,      # full medicine info
-              "suggestions":    list[dict] # up to top_n-1 alternatives
-            }
-        or None if nothing found.
-        """
         if not cleaned_candidates:
             return None
 
-        # Use only the top 4 candidates to construct the query
-        # since they are now ranked by likelihood of being the medicine name
         top_candidates = cleaned_candidates[:4]
         query_text = " ".join(item["text"] for item in top_candidates)
         query_norm = self._norm(query_text)
         query_meta = metaphone_key(query_norm)
 
-        # Guard: if the entire query is purely numeric (e.g., "500", "650")
-        # it cannot uniquely identify a medicine — return None immediately.
         if re.fullmatch(r'[\d\s]+', query_norm):
             print(f"[Matcher] Rejected purely numeric query: '{query_norm}'")
             return None
@@ -248,7 +218,6 @@ class FuzzyMatcher:
             score_cutoff=25,
         )
 
-        # Also add phonetic hits not already in pre-filter
         q_sdx = soundex(query_norm.split()[0] if query_norm.split() else query_norm)
         phonetic_hits = self.phonetic_index.get(q_sdx, [])
         pre_indices   = {idx for _, _, idx in pre}
@@ -270,10 +239,7 @@ class FuzzyMatcher:
         for _norm_name, _pre_score, idx in pre:
             orig_name    = self.medicines_list[idx]
             detail_score = self._score(query_norm, query_meta, orig_name)
-
-            # Blend with OCR confidence (15 % weight)
             final_score  = detail_score * 0.85 + avg_ocr_conf * 100 * 0.15
-
             scored.append((orig_name, round(final_score, 2)))
             print(f"  {orig_name}: {final_score:.1f}")
 
@@ -288,10 +254,6 @@ class FuzzyMatcher:
         if not details:
             return None
 
-        # ── PHASE 3: assign tier ──────────────────────
-        # exact  : score ≥ 88  → show direct result
-        # fuzzy  : score ≥ 65  → "Did you mean?"
-        # suggestions : < 65  → broader list only
         if best_score >= 88:
             match_type = "exact"
         elif best_score >= 65:
@@ -299,7 +261,6 @@ class FuzzyMatcher:
         else:
             match_type = "suggestions"
 
-        # Build alternative suggestions
         suggestions = []
         for name, score in scored[1:top_n + 1]:
             if score < 45:

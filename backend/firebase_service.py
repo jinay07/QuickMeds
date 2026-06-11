@@ -25,7 +25,8 @@ def _init_firebase():
     else:
         print("No firebase_key.json found. Running in CSV-only mode.")
 
-_init_firebase()
+_init_firebase()  # Called at module load — kept intentional for fast first-request response
+
 
 
 def search_medicine_firebase(corrected_name):

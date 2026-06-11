@@ -1,10 +1,8 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
-torchvision
 easyocr
 rapidfuzz
 firebase-admin
-pandas
 opencv-python-headless
 pillow
 numpy
