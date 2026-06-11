@@ -16,20 +16,13 @@ class OCREngine:
             torch.set_num_threads(1)
             torch.set_grad_enabled(False)
             
-            # Store models inside project directory so they are baked into the container
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            model_dir = os.path.join(base_dir, 'easyocr_models')
-            os.makedirs(model_dir, exist_ok=True)
-            print(f"[OCREngine] Using model storage directory: {model_dir}")
-            if os.path.exists(model_dir):
-                print(f"[OCREngine] Files: {os.listdir(model_dir)}")
-            
             import easyocr
             try:
-                self.reader = easyocr.Reader(['en'], gpu=False, model_storage_directory=model_dir)
+                # Use default storage directory so it uses models pre-downloaded in Render build step
+                self.reader = easyocr.Reader(['en'], gpu=False)
             except Exception as e:
                 print(f"[OCREngine] Initialization failed: {e}. Retrying...")
-                self.reader = easyocr.Reader(['en'], gpu=False, model_storage_directory=model_dir)
+                self.reader = easyocr.Reader(['en'], gpu=False)
             print("[OCREngine] EasyOCR loaded successfully.")
         return self.reader
 
@@ -80,10 +73,7 @@ class OCREngine:
 # Singleton instance for the app (lazy-loaded reader inside)
 ocr_engine = OCREngine()
 
-try:
-    ocr_engine.get_reader()
-except Exception as e:
-    print(f"[OCREngine] Preload failed: {e}")
+# Remove preload to truly lazy-load during the first request
 
 def get_ocr_engine():
     return ocr_engine
