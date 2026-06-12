@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const { height: SCREEN_HEIGHT, width } = Dimensions.get('window');
 const DISMISS_Y = SCREEN_HEIGHT + 80;
 // Make the initial open a little further down
-const HALF_POS = SCREEN_HEIGHT * 0.45;
+const HALF_POS = Platform.OS === 'android' ? SCREEN_HEIGHT * 0.25 : SCREEN_HEIGHT * 0.45;
 
 const scale = width / 375;
 const normalize = (size: number) => Math.round(scale * size);
