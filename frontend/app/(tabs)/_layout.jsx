@@ -4,8 +4,9 @@ import { useEffect, useCallback, useState } from 'react';
 import { useRouter, useFocusEffect, usePathname } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import CartBadgeIcon from '../../components/CartBadgeIcon';
 import { Colors } from "../../constants/Colors";
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Platform, Text } from 'react-native';
 
 export default function TabLayout() {
   const { currentUser, loading } = useAuth();
@@ -70,8 +71,8 @@ export default function TabLayout() {
         tabBarActiveTintColor: Colors.light.primary,
         tabBarInactiveTintColor: 'gray',
         tabBarStyle: {
-          height: Platform.OS === 'android' ? 85 : 80,
-          paddingBottom: Platform.OS === 'android' ? 25 : 10,
+          height: Platform.OS === 'android' ? 95 : 80,
+          paddingBottom: Platform.OS === 'android' ? 35 : 10,
           paddingTop: Platform.OS === 'android' ? 3 : 5
         },
         // Reset the navigation state when switching tabs
@@ -82,7 +83,9 @@ export default function TabLayout() {
         name="home"
         options={{
           title: "Home",
-          tabBarLabel: "Home",
+          tabBarLabel: ({ focused }) => (
+            <Text style={{ color: focused ? Colors.light.primary : 'gray', fontSize: 11, fontWeight: focused ? '600' : '500', marginTop: Platform.OS === 'android' ? -4 : 0 }}>Home</Text>
+          ),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home" size={Platform.OS === 'ios' ? 28 : size} color={color} />
           )
@@ -92,10 +95,27 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="cart"
+        options={{
+          title: "Cart",
+          tabBarLabel: ({ focused }) => (
+            <Text style={{ color: focused ? Colors.light.primary : 'gray', fontSize: 11, fontWeight: focused ? '600' : '500', marginTop: Platform.OS === 'android' ? -4 : 0 }}>Cart</Text>
+          ),
+          tabBarIcon: ({ color, size }) => (
+            <CartBadgeIcon disablePress={true} imgWidth={size} imgHeight={size} colors={color} />
+          )
+        }}
+        listeners={{
+          tabPress: handleTabPress('cart')
+        }}
+      />
+      <Tabs.Screen
         name="account"
         options={{
           title: "Account",
-          tabBarLabel: "Account",
+          tabBarLabel: ({ focused }) => (
+            <Text style={{ color: focused ? Colors.light.primary : 'gray', fontSize: 11, fontWeight: focused ? '600' : '500', marginTop: Platform.OS === 'android' ? -4 : 0 }}>Account</Text>
+          ),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="account" size={Platform.OS === 'ios' ? 28 : size} color={color} />
           )

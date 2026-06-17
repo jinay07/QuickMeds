@@ -42,7 +42,7 @@ const ProductDetail = () => {
     try {
       // Use currentUser.uid if available, fallback to '1'
       const userId = currentUser?.uid || '1';
-      const userDoc = await getDoc(doc(db, 'Users', userId));
+      const userDoc = await getDoc(doc(db, 'users', userId));
       const userData = userDoc.data();
       if (userData && userData.location instanceof GeoPoint) {
         const { latitude, longitude } = userData.location;
@@ -55,68 +55,51 @@ const ProductDetail = () => {
     return null;
   };
 
-  // Fetch seller data for the product
+  // Fetch seller data for the product using the new schema and collectionGroup
   const fetchSellersForProduct = async (productId: any) => {
     try {
-      const sellersSnapshot = await getDocs(collection(db, 'sellers'));
+      const { collectionGroup } = require('firebase/firestore');
+      const q = query(
+        collectionGroup(db, 'inventory'),
+        where('medicineId', '==', String(productId))
+      );
+      
+      const inventorySnapshot = await getDocs(q);
       const sellers: Seller[] = [];
-      const fetchPromises = sellersSnapshot.docs.map(async (sellerDoc) => {
-        try {
-          const sellerData = sellerDoc.data();
-          const searchValues: (string | number)[] = [String(productId)];
-          const numId = Number(productId);
-          if (!isNaN(numId)) {
-            searchValues.push(numId);
+      const pharmacyPromises: Promise<void>[] = [];
+
+      inventorySnapshot.forEach((inventoryDoc) => {
+        const inventoryData = inventoryDoc.data() as any;
+        if (Number(inventoryData.stockQuantity || inventoryData.stock) > 0) {
+          // Get the pharmacy ID from the document reference path
+          // Document path is pharmacies/{pharmacyId}/inventory/{medicineId}
+          const pharmacyRef = inventoryDoc.ref.parent.parent;
+          if (pharmacyRef) {
+            pharmacyPromises.push(
+              getDoc(pharmacyRef).then((pharmacySnap) => {
+                if (pharmacySnap.exists()) {
+                  const pharmacyData = pharmacySnap.data();
+                  sellers.push({
+                    sellerId: pharmacySnap.id,
+                    name: pharmacyData.name || pharmacyData.businessName,
+                    mobile: pharmacyData.mobile || pharmacyData.contactPhone,
+                    location: pharmacyData.location,
+                    address: pharmacyData.address || pharmacyData.fullAddress,
+                    price: typeof inventoryData.price === 'number' ? inventoryData.price : parseFloat(inventoryData.price || '0'),
+                    stock: inventoryData.stockQuantity || inventoryData.stock,
+                    category: inventoryData.category || '',
+                    geoPoint: pharmacyData.coordinates || pharmacyData.location,
+                  });
+                }
+              }).catch((e) => {
+                console.error("Permission error reading parent document:", pharmacyRef.path, e);
+              })
+            );
           }
-
-          // Try multiple field variations for robustness
-          const queries = [
-            query(collection(db, 'sellers', sellerDoc.id, 'products'), where('productid', 'in', searchValues)),
-            query(collection(db, 'sellers', sellerDoc.id, 'products'), where('productId', 'in', searchValues)),
-            query(collection(db, 'sellers', sellerDoc.id, 'products'), where('id', 'in', searchValues))
-          ];
-
-          const querySnapshots = await Promise.all(queries.map(q => getDocs(q)));
-
-          // Use a Map to deduplicate products found across queries
-          const foundProducts = new Map();
-
-          querySnapshots.forEach(snap => {
-            snap.forEach(doc => {
-              if (!foundProducts.has(doc.id)) {
-                foundProducts.set(doc.id, doc.data());
-              }
-            });
-          });
-
-
-          const parsePrice = (val: any) => {
-            if (typeof val === 'number') return val;
-            if (typeof val === 'string') return parseFloat(val);
-            return 0;
-          };
-
-          foundProducts.forEach((productData) => {
-            if (Number(productData.stock) > 0) {
-              sellers.push({
-                sellerId: sellerDoc.id,
-                name: sellerData.name,
-                mobile: sellerData.mobile,
-                location: sellerData.location,
-                address: sellerData.address,
-                price: parsePrice(productData.price),
-                stock: productData.stock,
-                category: productData.category,
-                geoPoint: sellerData.location,
-              });
-            }
-          });
-        } catch (innerError) {
-          console.log(`Failed to fetch products for seller ${sellerDoc.id}:`, innerError);
         }
       });
 
-      await Promise.all(fetchPromises);
+      await Promise.all(pharmacyPromises);
       return sellers;
     } catch (error) {
       console.error("Error in fetchSellersForProduct:", error);
@@ -130,7 +113,7 @@ const ProductDetail = () => {
       setTimeout(() => Alert.alert('Please log in to save items'), 0);
       return;
     }
-    const savedDocRef = doc(db, 'Users', currentUser.uid, 'SavedForLater', id as string);
+    const savedDocRef = doc(db, 'users', currentUser.uid, 'savedItems', id as string);
     // Prevent duplicates
     const existingDoc = await getDoc(savedDocRef);
     if (existingDoc.exists()) {
@@ -161,12 +144,12 @@ const ProductDetail = () => {
 
       // Save all required fields, including id/category and stock status
       const dataToSave: any = {
-        id: id as string,
-        category: category as string,
-        company: company as string,
-        des: des as string,
-        imageUrl: image as string,
-        name,
+        id: (id as string) || '',
+        category: (category as string) || '',
+        company: (company as string) || '',
+        des: (des as string) || '',
+        imageUrl: (image as string) || '',
+        name: (name as string) || '',
         mrp: mrp ? parseFloat(mrp as string) : null,
         price: inStock ? bestPrice : 0, // Set price to 0 for out-of-stock items
         quantity: 1,
@@ -285,7 +268,7 @@ const ProductDetail = () => {
         return;
       }
 
-      const cartSnapshot = await getDocs(collection(db, 'Users', currentUser.uid, 'Cart'));
+      const cartSnapshot = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
       const existingCartItem = cartSnapshot.docs.find((docSnap) => {
         const data = docSnap.data();
         return data.id === id && data.sellerid === selectedSeller?.sellerId;
@@ -296,10 +279,11 @@ const ProductDetail = () => {
         return;
       }
 
-      await addDoc(collection(db, 'Users', currentUser.uid, 'Cart'), {
-        id: id as string,
-        category: category as string,
-        quantity: quantity,
+      await addDoc(collection(db, 'users', currentUser.uid, 'cart'), {
+        id: (id as string) || '',
+        medicineId: (id as string) || '', // Added to align with new schema
+        category: (category as string) || '',
+        quantity: quantity || 1,
         sellerid: selectedSeller?.sellerId || '',
       });
 
@@ -445,7 +429,7 @@ const ProductDetail = () => {
           </TouchableOpacity>
         ) : (
           <Pressable style={styles.buttondisabled}>
-            <Text style={styles.buttonText}>Add to Cart</Text>
+            <Text style={styles.buttonText}>Out of Stock</Text>
           </Pressable>
         )}
       </View>

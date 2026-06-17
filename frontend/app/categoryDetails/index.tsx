@@ -62,7 +62,7 @@ const CatDetail: React.FC = () => {
       // Strategy 1: Subcollection path (products/categories/[CategoryName])
       // This matches the pattern seen in home.jsx
       try {
-        const subCollRef = collection(db, 'products', 'categories', cleanName);
+        const subCollRef = collection(db, 'medicines', 'categories', cleanName);
         const subCollSnapshot = await getDocs(subCollRef);
         items = subCollSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
       } catch (e) {
@@ -73,7 +73,7 @@ const CatDetail: React.FC = () => {
       // This covers the flattened database structure case
       if (items.length === 0) {
         try {
-          const q = query(collection(db, 'products'), where('category', '==', cleanName));
+          const q = query(collection(db, 'medicines'), where('category', '==', cleanName));
           const querySnapshot = await getDocs(q);
           const queryItems = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
           items = [...items, ...queryItems];

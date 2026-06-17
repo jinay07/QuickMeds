@@ -3,7 +3,7 @@ import { initializeAuth, getAuth, Auth } from "firebase/auth";
 // @ts-ignore
 import { getReactNativePersistence } from "firebase/auth";
 import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore, getFirestore, Firestore } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCxJoD8Qied62BveFXcgVv4Ho_Tl_9uzS4",
@@ -28,4 +28,14 @@ try {
 }
 
 export { auth };
-export const db = getFirestore(app);
+let db: Firestore;
+try {
+  db = initializeFirestore(app, {
+    experimentalForceLongPolling: true,
+  });
+} catch (e) {
+  // If already initialized (e.g., during Expo hot-reload)
+  db = getFirestore(app);
+}
+
+export { db };

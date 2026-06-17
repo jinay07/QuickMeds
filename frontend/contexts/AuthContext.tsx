@@ -44,23 +44,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const user = userCredential.user;
 
       // Create a user document in Firestore
-      await setDoc(doc(db, "Users", user.uid), {
+      await setDoc(doc(db, "users", user.uid), {
         name: name,
         email: email,
         mobile: mobile || '',
-        createdAt: new Date().toISOString()
+        role: "customer",
+        userId: user.uid,
+        isDeleted: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       });
 
       return { success: true, user };
     } catch (error: any) {
       // Handle specific error codes
       let errorMessage = error.message;
+      if (errorMessage.startsWith('Firebase: ')) {
+        errorMessage = errorMessage.replace('Firebase: ', '').split(' (auth/')[0];
+      }
       if (error.code === 'auth/email-already-in-use') {
         errorMessage = 'This email is already registered. Please use a different email or login.';
       } else if (error.code === 'auth/invalid-email') {
         errorMessage = 'Invalid email address format.';
       } else if (error.code === 'auth/weak-password') {
         errorMessage = 'Password is too weak. Please use a stronger password.';
+      } else if (error.code === 'auth/network-request-failed') {
+        errorMessage = 'Network error. Please check your internet connection.';
+      } else if (error.code === 'auth/invalid-credential') {
+        errorMessage = 'Invalid credentials provided.';
       }
       return { success: false, error: errorMessage };
     }
@@ -73,13 +84,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error: any) {
       // Handle specific error codes
       let errorMessage = error.message;
+      if (errorMessage.startsWith('Firebase: ')) {
+        errorMessage = errorMessage.replace('Firebase: ', '').split(' (auth/')[0];
+      }
       const errorCode = error.code;
-      if (errorCode === 'auth/user-not-found' || errorCode === 'auth/wrong-password') {
-        errorMessage = 'Invalid email or password.';
+      if (errorCode === 'auth/user-not-found') {
+        errorMessage = 'Account not found. Please sign up first.';
+      } else if (errorCode === 'auth/wrong-password') {
+        errorMessage = 'Incorrect password. Please try again.';
+      } else if (errorCode === 'auth/invalid-credential') {
+        errorMessage = 'Account not found or invalid credentials. Please sign up first if you do not have an account.';
       } else if (errorCode === 'auth/invalid-email') {
         errorMessage = 'Invalid email address format.';
       } else if (errorCode === 'auth/too-many-requests') {
         errorMessage = 'Too many failed login attempts. Please try again later.';
+      } else if (errorCode === 'auth/network-request-failed') {
+        errorMessage = 'Network error. Please check your internet connection.';
       }
       return { success: false, error: errorMessage, code: errorCode };
     }
@@ -92,14 +112,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const user = userCredential.user;
 
       // Check if user document exists, if not create one
-      const docRef = doc(db, "Users", user.uid);
+      const docRef = doc(db, "users", user.uid);
       const docSnap = await getDoc(docRef);
 
       if (!docSnap.exists()) {
-        await setDoc(doc(db, "Users", user.uid), {
+        await setDoc(doc(db, "users", user.uid), {
           name: user.displayName || 'User',
           email: user.email,
+          role: "customer",
+          userId: user.uid,
+          isDeleted: false,
           createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
           // Add default fields as needed
         });
       }
@@ -127,6 +151,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: true };
     } catch (error: any) {
       let errorMessage = error.message;
+      if (errorMessage.startsWith('Firebase: ')) {
+        errorMessage = errorMessage.replace('Firebase: ', '').split(' (auth/')[0];
+      }
       if (error.code === 'auth/user-not-found') {
         errorMessage = 'No user found with this email address.';
       } else if (error.code === 'auth/invalid-email') {
@@ -145,7 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCurrentUser(user);
       if (user) {
         try {
-          const docRef = doc(db, "Users", user.uid);
+          const docRef = doc(db, "users", user.uid);
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
             setUserData(docSnap.data());

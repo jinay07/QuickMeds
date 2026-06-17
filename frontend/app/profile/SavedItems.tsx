@@ -3,13 +3,14 @@ import { View, Text, FlatList, ActivityIndicator, StyleSheet, Alert, TouchableOp
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '../../services/firebase';
-import { collection, getDocs, deleteDoc, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, deleteDoc, doc, getDoc, updateDoc, collectionGroup, query, where } from 'firebase/firestore';
 import OrderedProductRow from '../../components/OrderedProductRow';
 import { Colors } from '../../constants/Colors';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter, useNavigation } from 'expo-router';
 import BackButton from '@/components/BackButton';
 import { OrderCardSkeleton } from '@/components/SkeletonTemplates';
+import EmptyState from '@/components/EmptyState';
 
 // Responsive scaling (copy from Orders.tsx)
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -57,7 +58,7 @@ export default function SavedForLater() {
     if (!currentUser) return;
     setLoading(true);
     try {
-      const snap = await getDocs(collection(db, 'Users', currentUser.uid, 'SavedForLater'));
+      const snap = await getDocs(collection(db, 'users', currentUser.uid, 'savedItems'));
       // Map saved document data
       const items = snap.docs.map(d => {
         const sd = d.data();
@@ -113,7 +114,7 @@ export default function SavedForLater() {
       item.inStock = stockStatus.inStock;
 
       // Update Firestore with stock status
-      await updateDoc(doc(db, 'Users', currentUser.uid, 'SavedForLater', item.CardId), {
+      await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
         inStock: stockStatus.inStock
       });
 
@@ -148,7 +149,7 @@ export default function SavedForLater() {
           console.log(`Updating price for in-stock item: ${item.name} from ${item.price} to ${newPrice}`);
 
           // Update Firestore
-          await updateDoc(doc(db, 'Users', currentUser.uid, 'SavedForLater', item.CardId), {
+          await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
             price: newPrice
           });
 
@@ -161,7 +162,7 @@ export default function SavedForLater() {
           console.log(`Setting price to 0 for out-of-stock item: ${item.name}`);
 
           // Update Firestore
-          await updateDoc(doc(db, 'Users', currentUser.uid, 'SavedForLater', item.CardId), {
+          await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
             price: 0
           });
 
@@ -179,66 +180,25 @@ export default function SavedForLater() {
     try {
       console.log(`Checking stock for product ID: ${productId}`);
 
-      let sellersSnapshot;
-      try {
-        sellersSnapshot = await getDocs(collection(db, 'sellers'));
-      } catch (err) {
-        console.warn('Failed to fetch sellers. defaulting to no stock check.', err);
-        return { inStock: true, bestPrice: 0 }; // Assume true if we can't check
-      }
-
-      console.log(`Found ${sellersSnapshot.docs.length} sellers to check`);
-
-      const prices: number[] = [];
+      const inventoryQuery = query(
+        collectionGroup(db, 'inventory'),
+        where('medicineId', '==', productId)
+      );
+      const snapshot = await getDocs(inventoryQuery);
+      
       let inStock = false;
-      let matchesFound = 0;
-
-      for (const sellerDoc of sellersSnapshot.docs) {
-        let productsSnapshot;
-        try {
-          productsSnapshot = await getDocs(collection(db, 'sellers', sellerDoc.id, 'products'));
-        } catch (e) {
-          console.log(`Failed to fetch products for seller ${sellerDoc.id}`);
-          continue;
-        }
-
-        console.log(`Checking ${productsSnapshot.docs.length} products from seller ${sellerDoc.id}`);
-
-        for (const productDoc of productsSnapshot.docs) {
-          const productData = productDoc.data();
-
-          if (!productData) continue;
-
-          // More flexible ID matching - try both string and number comparisons
-          const storedProductId = String(productData.productid || '').trim();
-          const searchProductId = String(productId).trim();
-
-          // Try to match either by direct ID or by productid field
-          if ((storedProductId && storedProductId === searchProductId) ||
-            productDoc.id === searchProductId) {
-
-            matchesFound++;
-            console.log(`Found product match: ${productData.name || 'unnamed'}, stock: ${productData.stock}, price: ${productData.price}`);
-
-            // Check if product is in stock (stock > 0)
-            const stockAvailable = Number(productData.stock) > 0;
-            if (stockAvailable) {
-              inStock = true;
-
-              // Only add valid prices to our array
-              const price = Number(productData.price);
-              if (!isNaN(price) && price > 0) {
-                prices.push(price);
-                console.log(`Added valid price: ${price}`);
-              }
-            }
+      const prices: number[] = [];
+      
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.inStock) {
+          inStock = true;
+          if (data.price > 0) {
+            prices.push(data.price);
           }
         }
-      }
-
-      console.log(`Total product matches found: ${matchesFound}, valid prices: ${prices.length}`);
-
-      // Find the best (lowest) price or default to 0
+      });
+      
       const bestPrice = prices.length > 0 ? Math.min(...prices) : 0;
       console.log(`Best price found: ${bestPrice}`);
 
@@ -296,7 +256,7 @@ export default function SavedForLater() {
   const removeSaved = async (itemId: string) => {
     if (!currentUser) return;
     try {
-      await deleteDoc(doc(db, 'Users', currentUser.uid, 'SavedForLater', itemId));
+      await deleteDoc(doc(db, 'users', currentUser.uid, 'savedItems', itemId));
       setSavedItems(items => items.filter(i => i.CardId !== itemId));
     } catch (err) {
       console.error(err);
@@ -316,8 +276,12 @@ export default function SavedForLater() {
             ))}
           </View>
         ) : !savedItems.length ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No items saved for later.</Text>
+          <View style={{ flex: 1, backgroundColor: 'white' }}>
+            <EmptyState
+              icon="bookmark"
+              title="No Saved Items"
+              subtitle="Items you save for later will appear here."
+            />
           </View>
         ) : (
           <FlatList

@@ -6,7 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import * as Location from 'expo-location';
-import { doc, updateDoc, GeoPoint } from 'firebase/firestore';
+import { doc, setDoc, GeoPoint } from 'firebase/firestore';
 import { db } from '../services/firebase';
 
 // Prevent the splash screen from auto-hiding
@@ -106,10 +106,10 @@ function RootLayoutNav() {
         try {
           const location = await Location.getCurrentPositionAsync({});
           if (currentUser) {
-            const userRef = doc(db, 'Users', currentUser.uid);
-            await updateDoc(userRef, {
+            const userRef = doc(db, 'users', currentUser.uid);
+            await setDoc(userRef, {
               location: new GeoPoint(location.coords.latitude, location.coords.longitude)
-            });
+            }, { merge: true });
           }
         } catch (e) {
           console.error("Error getting location", e);
@@ -130,7 +130,6 @@ function RootLayoutNav() {
       <Stack.Screen name="camera/index" options={{ headerShown: false }} />
       <Stack.Screen name="search/index" options={{ headerShown: false }} />
       <Stack.Screen name="productDetails/index" options={{ headerShown: false }} />
-      <Stack.Screen name="cart/index" options={{ headerShown: false }} />
       <Stack.Screen name="categoryDetails/index" options={{ headerShown: false }} />
     </Stack>
   );

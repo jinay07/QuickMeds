@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Admins have full access
+    function isAdmin() {
+      return request.auth != null && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /users/{userId} {
+      allow read, update, delete: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow create, update, delete: if isAdmin();
+      
+      match /{document=**} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isAdmin();
+      }
+    }
+
+    match /orders/{orderId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Pharmacies can read orders assigned to them by looking up their ownerUid
+      allow read, update: if request.auth != null && get(/databases/$(database)/documents/pharmacies/$(resource.data.pharmacyId)).data.ownerUid == request.auth.uid;
+      // Delivery partners can read orders assigned to them
+      allow read, update: if request.auth != null && get(/databases/$(database)/documents/deliveryPartners/$(resource.data.deliveryPartnerId)).data.authUid == request.auth.uid;
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /medicines/{medicineId} {
+      // Medicines should be readable even if not found (safer practice)
+      // Soft deletion filtering is handled on the client queries
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+    
+    match /medicines/categories/{categoryName}/{medicineId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /pharmacies/{pharmacyId} {
+      allow read: if true; // Temporarily allow all reads to debug
+      // Pharmacy owners can update their own pharmacy data
+      allow update: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /pharmacies/{pharmacyId}/inventory/{itemId} {
+      // Pharmacy owners can update their inventory
+      allow create, update, delete: if request.auth != null && get(/databases/$(database)/documents/pharmacies/$(pharmacyId)).data.ownerUid == request.auth.uid;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /{path=**}/inventory/{itemId} {
+      allow read: if true;
+    }
+
+    match /prescriptions/{prescriptionId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /deliveryPartners/{partnerId} {
+      allow read: if resource.data.approvalStatus == 'approved' && resource.data.isDeleted == false;
+      allow update: if request.auth != null && resource.data.authUid == request.auth.uid;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /Sliders/{sliderId} {
+      allow read: if true;
+    }
+
+    match /sellers/{sellerId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+      
+      match /products/{productId} {
+        allow read: if true;
+        allow create, update, delete: if isAdmin();
+      }
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

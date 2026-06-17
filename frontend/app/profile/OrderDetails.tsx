@@ -45,17 +45,90 @@ export default function OrderDetails() {
         const orderDocId = Array.isArray(orderId) ? orderId[0] : orderId;
         if (!orderDocId) return;
 
-        const unsub = onSnapshot(doc(db, 'Users', currentUser.uid, 'Orders', orderDocId), (docSnap) => {
+        const unsub = onSnapshot(doc(db, 'orders', orderDocId), (docSnap) => {
             if (docSnap.exists()) {
                 const data = docSnap.data();
                 const createdAt = data.createdAt?.toDate ? data.createdAt.toDate().getTime() :
                     (data.createdAt instanceof Date ? data.createdAt.getTime() : new Date(data.createdAt).getTime());
 
+                const estimatedDelivery = data.estimatedDelivery?.toDate ? data.estimatedDelivery.toDate().getTime() :
+                    (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : createdAt + 900000);
+                
+                let earlyOffset = 0;
+                if (docSnap.id) {
+                    const magicNumber = docSnap.id.charCodeAt(0) % 3;
+                    if (magicNumber === 1) earlyOffset = 2 * 60 * 1000;
+                    if (magicNumber === 2) earlyOffset = 5 * 60 * 1000;
+                }
+
+                const now = Date.now();
+                const totalDuration = Math.max(60000, estimatedDelivery - createdAt - earlyOffset);
+                const elapsed = now - createdAt;
+
+                let displayStatus = data.status;
+                if (data.status !== 'Delivered') {
+                    if (elapsed >= totalDuration) displayStatus = 'Delivered';
+                    else if (elapsed >= totalDuration * 0.60) displayStatus = 'Out for Delivery';
+                    else if (elapsed >= totalDuration * 0.35) displayStatus = 'Dispatched';
+                    else if (elapsed >= totalDuration * 0.20) displayStatus = 'Packed';
+                    else if (elapsed >= totalDuration * 0.05) displayStatus = 'Confirmed by Store';
+                    else displayStatus = 'Order Placed';
+                }
+
+                // If any items are missing an imageUrl (older orders), fetch them dynamically
+                if (data.items) {
+                    const categoriesList = [
+                        'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
+                        'Health Foods', 'Homeopathy Care', 'Medicines', 
+                        'Skin Care', 'Sports Nutrition'
+                    ];
+                    import('firebase/firestore').then(({ getDoc, doc }) => {
+                        data.items.forEach((item: any, index: number) => {
+                            if (!item.imageUrl) {
+                                const medId = item.medicineId || item.id;
+                                if (!medId) return;
+                                
+                                // Search all categories for the medicine image
+                                const searchCategories = async () => {
+                                    for (const cat of categoriesList) {
+                                        const snap = await getDoc(doc(db, 'medicines', 'categories', cat, medId));
+                                        if (snap.exists() && snap.data().imageUrl) {
+                                            setOrder((prev: any) => {
+                                                if (!prev || !prev.items) return prev;
+                                                const newItems = [...prev.items];
+                                                newItems[index] = { ...newItems[index], imageUrl: snap.data().imageUrl };
+                                                return { ...prev, items: newItems };
+                                            });
+                                            break;
+                                        }
+                                    }
+                                };
+                                searchCategories();
+                            }
+                        });
+                    });
+                }
+
                 setOrder({
                     id: docSnap.id,
                     ...data,
-                    createdAt
+                    createdAt,
+                    status: displayStatus
                 });
+
+                // Dynamically fetch actual pharmacy name if we have the ID
+                if (data.pharmacyId) {
+                    import('firebase/firestore').then(({ getDoc, doc }) => {
+                        getDoc(doc(db, 'pharmacies', data.pharmacyId)).then(sellerDoc => {
+                            if (sellerDoc.exists()) {
+                                const realName = sellerDoc.data().name || sellerDoc.data().pharmacyName;
+                                if (realName) {
+                                    setOrder((prev: any) => ({ ...prev, pharmacyName: realName }));
+                                }
+                            }
+                        });
+                    });
+                }
             } else {
                 // Handle case where doc doesn't exist (deleted?)
                 console.log("Order document does not exist");
@@ -77,7 +150,14 @@ export default function OrderDetails() {
             const estimatedDelivery = order.estimatedDelivery?.toDate ? order.estimatedDelivery.toDate().getTime() :
                 (order.estimatedDelivery ? new Date(order.estimatedDelivery).getTime() : createdAt + 900000); // fallback 15m
 
-            const totalDuration = estimatedDelivery - createdAt;
+            let earlyOffset = 0;
+            if (order.id) {
+                const magicNumber = order.id.charCodeAt(0) % 3;
+                if (magicNumber === 1) earlyOffset = 2 * 60 * 1000;
+                if (magicNumber === 2) earlyOffset = 5 * 60 * 1000;
+            }
+
+            const totalDuration = Math.max(60000, estimatedDelivery - createdAt - earlyOffset);
             const elapsed = now - createdAt;
 
             let newStatus = order.status;
@@ -95,18 +175,10 @@ export default function OrderDetails() {
             else if (elapsed >= totalDuration * 0.05) newStatus = 'Confirmed by Store';
 
             if (newStatus !== order.status) {
-                const orderDocId = Array.isArray(orderId) ? orderId[0] : orderId;
-                // Double check ID exists
-                if (!orderDocId) return;
-
-                try {
-                    await updateDoc(doc(db, 'Users', currentUser.uid, 'Orders', orderDocId), {
-                        status: newStatus
-                    });
-                    console.log(`Updated order status to ${newStatus}`);
-                } catch (e) {
-                    console.error("Failed to update status", e);
-                }
+                // UI simulation only. Real backend updates should happen via Cloud Functions/Admin panel.
+                // We don't call updateDoc here because users lack permission to modify global orders.
+                console.log(`Simulated order status update to ${newStatus}`);
+                setOrder({ ...order, status: newStatus });
             }
         };
 
@@ -129,7 +201,7 @@ export default function OrderDetails() {
                         {`${new Date(order.createdAt).getDate().toString().padStart(2, '0')}/${(new Date(order.createdAt).getMonth() + 1).toString().padStart(2, '0')}/${new Date(order.createdAt).getFullYear()}`}
                     </Text>
                 </View>
-                <Text style={styles.seller}>Sold by: {order.sellerId}</Text>
+                <Text style={styles.seller}>Sold by: {order.pharmacyName || order.sellerId || 'QuickMeds'}</Text>
                 <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : Colors.light.primary }]}>
                     {order.status}
                 </Text>

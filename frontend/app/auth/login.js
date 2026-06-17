@@ -20,7 +20,11 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Colors } from '../../constants/Colors';
-import * as Google from 'expo-auth-session/providers/google';
+// import { GoogleSignin } from '@react-native-google-signin/google-signin';
+
+// GoogleSignin.configure({
+//   webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
+// });
 
 const { width, height } = Dimensions.get('window');
 const scale = width / 375;
@@ -45,33 +49,8 @@ export default function Login() {
 
   const scrollViewRef = useRef(null);
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    iosClientId: "891553448642-f3qkurfjpkgjbm3tsu3tk9pf37vhspf2.apps.googleusercontent.com",
-    androidClientId: "891553448642-4i1bocovga0svqjfkoi20g66a35353pp.apps.googleusercontent.com",
-    webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
-  });
-
-  React.useEffect(() => {
-    if (response?.type === 'success') {
-      const { id_token } = response.params;
-      handleGoogleSignIn(id_token);
-    }
-  }, [response]);
-
-  const handleGoogleSignIn = async (idToken) => {
-    setIsLoading(true);
-    try {
-      const result = await loginWithGoogle(idToken);
-      if (result.success) {
-        router.replace('/(tabs)/home');
-      } else {
-        Alert.alert('Google Login Failed', result.error);
-      }
-    } catch (error) {
-      Alert.alert('Error', error.message);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleGoogleSignIn = async () => {
+    Alert.alert('Not Supported', 'Google Sign-in is currently disabled in Expo Go. Please use Email Login.');
   };
 
   // Email validation
@@ -330,8 +309,7 @@ export default function Login() {
             <View style={styles.socialContainer}>
               <TouchableOpacity
                 style={styles.socialButton}
-                onPress={() => promptAsync()}
-                disabled={!request}
+                onPress={handleGoogleSignIn}
               >
                 <Image
                   source={{ uri: 'https://www.gstatic.com/images/branding/product/2x/googleg_48dp.png' }}
@@ -339,9 +317,11 @@ export default function Login() {
                   resizeMode="contain"
                 />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.socialButton}>
-                <MaterialIcons name="apple" size={normalize(24)} color="#000" />
-              </TouchableOpacity>
+              {Platform.OS === 'ios' && (
+                <TouchableOpacity style={styles.socialButton}>
+                  <MaterialIcons name="apple" size={normalize(24)} color="#000" />
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Sign up link */}
@@ -546,17 +526,13 @@ const styles = StyleSheet.create({
   },
   rememberMeText: {
     color: '#666',
-    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
+    fontSize: normalize(14),
     marginLeft: normalize(6),
-    includeFontPadding: false,
-    lineHeight: Platform.OS === 'android' ? 18 : undefined,
   },
   forgotPasswordText: {
     color: Colors.light.primary,
-    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
+    fontSize: normalize(14),
     fontWeight: '500',
-    lineHeight: Platform.OS === 'android' ? 18 : undefined,
-    includeFontPadding: false,
   },
   continueButton: {
     backgroundColor: Colors.light.primary,
@@ -586,9 +562,7 @@ const styles = StyleSheet.create({
   dividerText: {
     marginHorizontal: normalize(16),
     color: '#666',
-    fontSize: Platform.OS === 'android' ? 13 : normalize(14),
-    lineHeight: Platform.OS === 'android' ? 18 : undefined,
-    includeFontPadding: false,
+    fontSize: normalize(14),
     textAlign: 'center',
     paddingHorizontal: normalize(4),
     paddingVertical: 0,
@@ -618,15 +592,11 @@ const styles = StyleSheet.create({
   footerText: {
     color: '#666',
     fontSize: normalize(14),
-    lineHeight: Platform.OS === 'android' ? 20 : undefined,
-    includeFontPadding: false,
   },
   signupText: {
     color: Colors.light.primary,
     fontSize: normalize(14),
     fontWeight: '600',
-    lineHeight: Platform.OS === 'android' ? 20 : undefined,
-    includeFontPadding: false,
   },
   modalOverlay: {
     flex: 1,

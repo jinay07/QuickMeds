@@ -18,7 +18,7 @@ const spacing = {
 };
 
 interface EmptyStateProps {
-    icon?: 'work' | 'notifications' | 'prescriptions';
+    icon?: 'work' | 'notifications' | 'prescriptions' | 'cart' | 'bookmark';
     title?: string;
     subtitle?: string;
     iconColor?: string;
@@ -38,6 +38,10 @@ const EmptyState: React.FC<EmptyStateProps> = ({
                 return <MaterialIcons name="notifications-none" size={normalize(64)} color={iconColor} />;
             case 'prescriptions':
                 return <MaterialCommunityIcons name="file-document-outline" size={normalize(64)} color={iconColor} />;
+            case 'cart':
+                return <MaterialCommunityIcons name="cart-outline" size={normalize(64)} color={iconColor} />;
+            case 'bookmark':
+                return <MaterialCommunityIcons name="bookmark-outline" size={normalize(64)} color={iconColor} />;
             default:
                 return <MaterialIcons name="info-outline" size={normalize(64)} color={iconColor} />;
         }

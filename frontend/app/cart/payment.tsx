@@ -34,8 +34,8 @@ export default function PaymentProcessing() {
             const parsedFees = fees ? JSON.parse(fees as string) : { deliveryFee: 40, platformFee: 5, gst: 0 };
 
             const batch = writeBatch(db);
-            const ordersRef = collection(db, 'Users', currentUser.uid, 'Orders');
-            const cartRef = collection(db, 'Users', currentUser.uid, 'Cart');
+            const ordersRef = collection(db, 'orders');
+            const cartRef = collection(db, 'users', currentUser.uid, 'cart');
 
             // Create Order for each Seller Group
             for (const sellerId of Object.keys(parsedGroupedItems)) {
@@ -71,16 +71,31 @@ export default function PaymentProcessing() {
 
                 const newOrderRef = doc(ordersRef); // Auto ID
                 const orderData = {
-                    items: sellerItems,
-                    sellerId: sellerId,
-                    address: parsedAddress,
-                    status: 'Order Placed',
-                    totalAmount: orderTotal,
-                    createdAt: new Date(),
-                    orderId: Math.floor(100000 + Math.random() * 900000).toString(),
+                    orderId: newOrderRef.id,
+                    userId: currentUser.uid,
+                    pharmacyId: sellerId,
+                    pharmacyName: sellerItems[0]?.pharmacyName || 'QuickMeds Pharmacy',
+                    pharmacyAddress: sellerItems[0]?.pharmacyAddress || '',
+                    deliveryPartnerId: null,
+                    status: 'pending',
                     statusHistory: [
-                        { status: 'Order Placed', timestamp: new Date(), message: 'Order has been placed successfully.' }
+                        { status: 'pending', timestamp: new Date(), message: 'Order has been placed successfully.' }
                     ],
+                    items: sellerItems.map((item: any) => ({
+                        medicineId: item.id || item.medicineId || item.productid,
+                        name: item.name,
+                        quantity: item.quantity,
+                        price: item.price,
+                        imageUrl: item.imageUrl || item.image || ''
+                    })),
+                    totalAmount: orderTotal,
+                    deliveryFee: sellerDeliveryFee,
+                    paymentMethod: 'cash', // Hardcoded until payment UI passes it
+                    paymentStatus: 'pending',
+                    deliveryAddress: parsedAddress,
+                    isDeleted: false,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
                     estimatedDelivery: deliveryWindow.maxTime, // Store the max time for countdown/comparison
                     deliveryWindow: deliveryWindow, // Store full window object
                     breakdown: {

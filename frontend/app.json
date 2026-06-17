@@ -5,8 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": ["quickmeds"],
+    "scheme": [
+      "quickmeds"
+    ],
     "plugins": [
+      "@react-native-google-signin/google-signin",
       "expo-router",
       [
         "expo-location",
@@ -20,9 +23,10 @@
           "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#1D9C93"
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -33,7 +37,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#1D9C93"
       },
       "googleServicesFile": "./google-services.json",
       "package": "com.example.QuickMeds",
@@ -56,7 +60,7 @@
         "origin": false
       },
       "eas": {
-        "projectId": "91b6b066-c269-4c03-b8cb-11b0ac2af5bf"
+        "projectId": "aa562f86-0827-4a91-b3cc-ada1b9c03ce2"
       }
     },
     "owner": "jinay08"

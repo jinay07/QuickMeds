@@ -21,55 +21,57 @@ const ProductGridCard = ({ products }) => {
 
   const fetchSellersForProduct = async (productId) => {
     try {
+      const { collectionGroup } = require('firebase/firestore');
       const { getAuth } = require('firebase/auth');
       const { doc, getDoc } = require('firebase/firestore');
       const { getDistance } = require('geolib');
+      
       const auth = getAuth();
       let coords = null;
       if (auth.currentUser) {
-        const userDoc = await getDoc(doc(db, 'Users', auth.currentUser.uid));
+        const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid));
         if (userDoc.exists() && userDoc.data().location) {
           coords = { latitude: userDoc.data().location.latitude, longitude: userDoc.data().location.longitude };
         }
       }
 
-      const sellersSnapshot = await getDocs(collection(db, 'sellers'));
+      const q = query(
+        collectionGroup(db, 'inventory'),
+        where('medicineId', '==', String(productId))
+      );
+      
+      const inventorySnapshot = await getDocs(q);
       let sellers = [];
-      const fetchPromises = sellersSnapshot.docs.map(async (docSnap) => {
-        try {
-          const sellerData = docSnap.data();
-          const searchValues = [String(productId)];
-          const numId = Number(productId);
-          if (!isNaN(numId)) {
-            searchValues.push(numId);
+      const pharmacyPromises = [];
+
+      inventorySnapshot.forEach((inventoryDoc) => {
+        const inventoryData = inventoryDoc.data();
+        if (Number(inventoryData.stockQuantity || inventoryData.stock) > 0) {
+          const pharmacyRef = inventoryDoc.ref.parent.parent;
+          if (pharmacyRef) {
+            pharmacyPromises.push(
+              getDoc(pharmacyRef).then((pharmacySnap) => {
+                if (pharmacySnap.exists()) {
+                  const pharmacyData = pharmacySnap.data();
+                  sellers.push({
+                    sellerId: pharmacySnap.id,
+                    name: pharmacyData.name || pharmacyData.businessName,
+                    mobile: pharmacyData.mobile || pharmacyData.contactPhone,
+                    location: pharmacyData.location || pharmacyData.coordinates,
+                    price: typeof inventoryData.price === 'number' ? inventoryData.price : parseFloat(inventoryData.price || '0'),
+                    stock: inventoryData.stockQuantity || inventoryData.stock,
+                    category: inventoryData.category || ''
+                  });
+                }
+              }).catch((e) => {
+                console.log(`Error checking pharmacy ${pharmacyRef.path}:`, e);
+              })
+            );
           }
-
-          const q = query(
-            collection(db, 'sellers', docSnap.id, 'products'),
-            where('productid', 'in', searchValues)
-          );
-
-          const productRef = await getDocs(q);
-
-          productRef.forEach((productDoc) => {
-            if (Number(productDoc.data().stock) > 0) {
-              sellers.push({
-                sellerId: docSnap.id,
-                name: sellerData.name,
-                mobile: sellerData.mobile,
-                location: sellerData.location,
-                price: productDoc.data().price,
-                stock: productDoc.data().stock,
-                category: productDoc.data().category
-              });
-            }
-          });
-        } catch (e) {
-          console.log(`Error checking seller ${docSnap.id}:`, e);
         }
       });
 
-      await Promise.all(fetchPromises);
+      await Promise.all(pharmacyPromises);
 
       if (coords) {
         sellers = sellers.filter(seller => {

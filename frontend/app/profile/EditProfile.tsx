@@ -40,15 +40,17 @@ export default function EditProfileScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
+  const [hasInitialMobile, setHasInitialMobile] = useState(false);
   const [nameError, setNameError] = useState('');
   const [emailError, setEmailError] = useState('');
+  const [mobileError, setMobileError] = useState('');
   const nameInputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     const fetchUserData = async () => {
       const db = getFirestore();
       const userId = currentUser?.uid || "1";
-      const docRef = doc(db, "Users", userId);
+      const docRef = doc(db, "users", userId);
       const docSnap = await getDoc(docRef);
 
       if (docSnap.exists()) {
@@ -56,6 +58,7 @@ export default function EditProfileScreen() {
         setName(data.name || '');
         setEmail(data.email || '');
         setMobile(data.mobile || '');
+        setHasInitialMobile(!!data.mobile);
 
         if (nameInputRef.current) {
           setTimeout(() => {
@@ -110,20 +113,37 @@ export default function EditProfileScreen() {
     };
   }, []);
 
-  const validateName = () => {
+  const validateName = (text = name) => {
     const regex = /^[a-zA-Z ]+$/;
-    if (!regex.test(name)) {
+    if (!regex.test(text)) {
       setNameError('Invalid name format');
+      return false;
     } else {
       setNameError('');
+      return true;
     }
   };
 
-  const validateEmail = () => {
+  const validateMobile = (text = mobile) => {
+    if (hasInitialMobile) return true;
+    if (!text) {
+      setMobileError('');
+      return true;
+    }
+    const regex = /^[6-9]\d{9}$/;
+    if (!regex.test(text)) {
+      setMobileError('Must be a valid 10-digit Indian mobile number');
+      return false;
+    }
+    setMobileError('');
+    return true;
+  };
+
+  const validateEmail = (text = email) => {
     const regex = /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,6}$/;
-    if (!regex.test(email)) {
+    if (!regex.test(text)) {
       setEmailError('Invalid email format');
-    } else if (email[0] === email[0].toUpperCase() || email[1] === email[1].toUpperCase()) {
+    } else if (text[0] === text[0].toUpperCase() || text[1] === text[1].toUpperCase()) {
       setEmailError('First letter should not be a capital alphabet');
     } else {
       setEmailError('');
@@ -131,13 +151,26 @@ export default function EditProfileScreen() {
   };
 
   const saveChanges = async () => {
+    const isNameValid = validateName(name);
+    const isMobileValid = validateMobile(mobile);
+    if (!isNameValid || (!hasInitialMobile && mobile && !isMobileValid)) {
+      Alert.alert('Error', 'Please fix the errors before saving');
+      return;
+    }
+
     const db = getFirestore();
     const userId = currentUser?.uid || "1";
-    const docRef = doc(db, "Users", userId);
+    const docRef = doc(db, "users", userId);
+    
+    let finalMobile = mobile;
+    if (!hasInitialMobile && mobile) {
+        finalMobile = `+91 ${mobile}`;
+    }
+
     const updates = {
       name: name,
       email: email,
-      mobile: mobile
+      mobile: finalMobile
     };
 
     const updateData = Object.keys(updates).reduce<Record<string, string>>((acc, key) => {
@@ -152,7 +185,7 @@ export default function EditProfileScreen() {
     Alert.alert(
       "Success",
       "Changes are done",
-      [{ text: "OK", onPress: () => router.navigate('/(tabs)/account') }]
+      [{ text: "OK", onPress: () => router.back() }]
     );
   };
 
@@ -178,7 +211,7 @@ export default function EditProfileScreen() {
               value={name}
               onChangeText={(text) => {
                 setName(text);
-                validateName();
+                validateName(text);
               }}
             />
             {nameError ? <Text style={styles.errorText}>{nameError}</Text> : null}
@@ -198,11 +231,23 @@ export default function EditProfileScreen() {
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Mobile</Text>
-            <TextInput
-              style={[styles.input, { color: '#999', backgroundColor: '#f9f9f9' }]} // Disabled style
-              value={mobile ? (mobile.startsWith('+91') ? mobile : `+91 ${mobile}`) : ''} // Intelligent formatting
-              editable={false}
-            />
+            <View style={[styles.mobileInputContainer, hasInitialMobile ? { backgroundColor: '#f9f9f9' } : {}]}>
+              <Text style={[styles.prefixText, hasInitialMobile ? { color: '#999' } : {}]}>+91</Text>
+              <TextInput
+                style={[styles.mobileInput, hasInitialMobile ? { color: '#999' } : {}]}
+                value={hasInitialMobile ? (mobile ? mobile.replace('+91', '').trim() : '') : mobile}
+                onChangeText={(text) => {
+                  setMobile(text);
+                  validateMobile(text);
+                }}
+                editable={!hasInitialMobile}
+                keyboardType="phone-pad"
+                placeholder="Enter Mobile Number"
+                placeholderTextColor="#999"
+                maxLength={10}
+              />
+            </View>
+            {mobileError ? <Text style={styles.errorText}>{mobileError}</Text> : null}
           </View>
 
         </ScrollView>
@@ -241,6 +286,28 @@ const styles = StyleSheet.create({
   },
   inputGroup: {
     marginBottom: normalize(24),
+  },
+  mobileInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    borderRadius: 20,
+    backgroundColor: '#fff',
+    paddingHorizontal: spacing.md,
+  },
+  prefixText: {
+    fontSize: normalize(17),
+    color: '#333',
+    marginRight: 8,
+    fontWeight: '500'
+  },
+  mobileInput: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    fontSize: normalize(17),
+    color: '#666',
+    fontWeight: Platform.OS === 'android' ? '400' : '400'
   },
   label: {
     fontSize: normalize(17),

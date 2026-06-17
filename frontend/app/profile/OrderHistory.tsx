@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, FlatList, Platform, TouchableOpacity, ActivityI
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/Colors';
 import React, { useEffect, useState, useCallback } from 'react';
-import { collection, getDocs, doc, onSnapshot } from 'firebase/firestore';
+import { collection, getDocs, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
@@ -13,13 +13,19 @@ import { formatTime } from '../../utils/delivery';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const getStatusForTime = (createdAtMs: number, estimatedDeliveryMs?: number) => {
+const getStatusForTime = (createdAtMs: number, estimatedDeliveryMs?: number, orderId?: string) => {
     const now = Date.now();
     const elapsed = now - createdAtMs;
 
     // If we have an estimated delivery time, use it for proportions
     if (estimatedDeliveryMs) {
-        const totalDuration = estimatedDeliveryMs - createdAtMs;
+        let earlyOffset = 0;
+        if (orderId) {
+            const magicNumber = orderId.charCodeAt(0) % 3;
+            if (magicNumber === 1) earlyOffset = 2 * 60 * 1000; // 2 mins early
+            if (magicNumber === 2) earlyOffset = 5 * 60 * 1000; // 5 mins early
+        }
+        const totalDuration = Math.max(60000, estimatedDeliveryMs - createdAtMs - earlyOffset);
         // Adjusted timing for more realistic progression:
         // Order Placed -> Confirmed by Store: 5% (quick)
         // Confirmed by Store -> Packed: 20% (medium)
@@ -72,17 +78,13 @@ export default function Orders() {
         });
     }, []);
 
-    useFocusEffect(
-        useCallback(() => {
-            if (currentUser) fetchOrders();
-        }, [currentUser])
-    );
+
 
     const fetchOrders = () => {
         if (!currentUser) return;
         setLoading(true);
 
-        const ordersRef = collection(db, 'Users', currentUser.uid, 'Orders');
+        const ordersRef = query(collection(db, 'orders'), where('userId', '==', currentUser.uid));
 
         // Real-time listener
         const unsubscribe = onSnapshot(ordersRef, (snapshot) => {
@@ -95,8 +97,24 @@ export default function Orders() {
                     (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : null);
 
                 // Calculate status for display
-                const computedStatus = getStatusForTime(createdAt, estimatedDelivery);
+                const computedStatus = getStatusForTime(createdAt, estimatedDelivery, d.id);
                 const displayStatus = (data.status === 'Delivered') ? 'Delivered' : computedStatus;
+
+                // Fetch dynamic pharmacy name for legacy orders
+                if (data.pharmacyId && (!data.pharmacyName || data.pharmacyName.includes('QuickMeds'))) {
+                    import('firebase/firestore').then(({ getDoc, doc }) => {
+                        getDoc(doc(db, 'pharmacies', data.pharmacyId)).then(sellerDoc => {
+                            if (sellerDoc.exists()) {
+                                const realName = sellerDoc.data().name || sellerDoc.data().pharmacyName;
+                                if (realName) {
+                                    setOrders(currentOrders => 
+                                        currentOrders.map(o => o.id === d.id ? { ...o, pharmacyName: realName } : o)
+                                    );
+                                }
+                            }
+                        });
+                    });
+                }
 
                 return {
                     id: d.id,
@@ -165,7 +183,7 @@ export default function Orders() {
                 {/* Header */}
                 <View style={styles.cardHeader}>
                     <View style={{ flex: 1, marginRight: 10 }}>
-                        <Text style={styles.sellerName} numberOfLines={1} ellipsizeMode="tail">Seller: {item.sellerId}</Text>
+                        <Text style={styles.sellerName} numberOfLines={1} ellipsizeMode="tail">Seller: {item.pharmacyName || item.sellerId}</Text>
                         <Text style={styles.orderId}>Order #{item.orderId || item.id.slice(0, 6)}</Text>
                     </View>
                     <View style={styles.statusBadge}>

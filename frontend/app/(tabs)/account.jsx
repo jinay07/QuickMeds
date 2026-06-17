@@ -1,21 +1,22 @@
+import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useEffect, useState } from "react";
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Dimensions,
-  Platform,
-  SafeAreaView,
-  ScrollView,
-  Alert
-} from "react-native";
+    View,
+    Text,
+    TouchableOpacity,
+    StyleSheet,
+    Dimensions,
+    Platform,
+    ScrollView,
+    Alert
+} from 'react-native';
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useRouter } from "expo-router";
-import { collection, getDocs, doc, getDoc } from "firebase/firestore";
-import { db } from '../../services/firebase';
+import { collection, getDocs, doc, getDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { deleteUser } from "firebase/auth";
+import { db, auth } from '../../services/firebase';
 import { useAuth } from "../../contexts/AuthContext";
 
 const { width } = Dimensions.get("window");
@@ -34,7 +35,7 @@ export default function ProfileMain() {
   useEffect(() => {
     const fetchUserData = async () => {
       if (currentUser) {
-        const docRef = doc(db, "Users", currentUser.uid);
+        const docRef = doc(db, "users", currentUser.uid);
         const docSnap = await getDoc(docRef);
 
         if (docSnap.exists()) {
@@ -46,7 +47,7 @@ export default function ProfileMain() {
         }
       } else {
         // Fallback for demo purposes
-        const docRef = doc(db, "Users", "1");
+        const docRef = doc(db, "users", "1");
         const docSnap = await getDoc(docRef);
 
         if (docSnap.exists()) {
@@ -80,8 +81,79 @@ export default function ProfileMain() {
     );
   };
 
+  const handleDeleteProfile = () => {
+    Alert.alert(
+      "Delete Profile",
+      "Are you absolutely sure you want to delete your profile? This action cannot be undone.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel"
+        },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              if (currentUser) {
+                const uid = currentUser.uid;
+                
+                // Function to clear subcollection
+                const clearSubcollection = async (subName) => {
+                  try {
+                    const subRef = collection(db, "users", uid, subName);
+                    const snapshot = await getDocs(subRef);
+                    const deletePromises = snapshot.docs.map(d => deleteDoc(doc(db, "users", uid, subName, d.id)));
+                    await Promise.all(deletePromises);
+                  } catch (e) {
+                    console.error(`Failed to clear ${subName}:`, e);
+                  }
+                };
+
+                // Clear sensitive subcollections
+                await clearSubcollection("cart");
+                await clearSubcollection("addresses");
+                await clearSubcollection("savedItems");
+                await clearSubcollection("prescriptions");
+
+                // Anonymize user document instead of deleting it
+                const userRef = doc(db, "users", uid);
+                await updateDoc(userRef, {
+                  isDeleted: true,
+                  deletedAt: new Date().toISOString(),
+                  name: "Deleted User",
+                  email: null,
+                  phone: null,
+                  mobile: null
+                });
+                
+                // Delete authentication profile
+                if (auth.currentUser) {
+                  await deleteUser(auth.currentUser);
+                }
+                
+                // Sign out context
+                await signOutUser();
+                router.replace('/auth/login');
+              }
+            } catch (error) {
+              console.error("Error deleting profile:", error);
+              Alert.alert(
+                "Error",
+                "Could not delete profile. For security reasons, you may need to log out and log back in before deleting your account."
+              );
+            }
+          }
+        }
+      ]
+    );
+  };
+
   return (
-    <SafeAreaView style={[styles.safeArea, Platform.OS === 'android' && { paddingTop: normalize(20) }]}>
+    <SafeAreaView 
+      edges={['top', 'left', 'right']} 
+      style={[styles.safeArea, Platform.OS === 'android' && { paddingTop: normalize(20) }]}
+    >
       {/* Name Field Section */}
       <View style={[styles.header, Platform.OS === 'android' && styles.androidHeader]}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", width: "100%" }}>
@@ -169,6 +241,7 @@ export default function ProfileMain() {
           }
           text="Delete Profile"
           showArrow={false}
+          onPress={handleDeleteProfile}
         />
 
         {/* Log Out Row */}
@@ -178,7 +251,6 @@ export default function ProfileMain() {
           </TouchableOpacity>
           <Text style={styles.versionText}>v 1.00.0</Text>
         </View>
-        <View style={styles.extraSpace} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -290,8 +362,5 @@ const styles = StyleSheet.create({
     fontWeight: Platform.OS === 'android' ? '500' : '600',
     flexShrink: 0,
     minWidth: normalize(60)
-  },
-  extraSpace: {
-    height: normalize(10)
   }
 });

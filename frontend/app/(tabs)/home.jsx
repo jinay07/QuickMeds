@@ -6,7 +6,7 @@ import { categories } from '../../constants/categories';
 import ShopByCategory from '../../components/ShopByCategory';
 import { Colors } from '../../constants/Colors';
 import ProductGridCard from '../../components/ProductGridCard'
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, query, where, limit } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { ProductListSkeleton } from '../../components/SkeletonTemplates';
@@ -30,14 +30,16 @@ export default function Home() {
       setitemList([]);
       setitemList2([]);
 
-      const snapshot = await getDocs(collection(db, 'products', 'categories', 'Sports Nutrition'));
+      const q1 = query(collection(db, 'medicines', 'categories', 'Sports Nutrition'), limit(10));
+      const snapshot = await getDocs(q1);
       snapshot.forEach((doc) => {
-        setitemList(itemList => [...itemList, { id: doc.id, category: 'Sports Nutrition', ...doc.data() }]);
+        setitemList(itemList => [...itemList, { id: doc.id, ...doc.data() }]);
       });
 
-      const snapshot2 = await getDocs(collection(db, 'products', 'categories', 'Homeopathy Care'));
+      const q2 = query(collection(db, 'medicines', 'categories', 'Homeopathy Care'), limit(10));
+      const snapshot2 = await getDocs(q2);
       snapshot2.forEach((doc) => {
-        setitemList2(itemList2 => [...itemList2, { id: doc.id, category: 'Homeopathy Care', ...doc.data() }]);
+        setitemList2(itemList2 => [...itemList2, { id: doc.id, ...doc.data() }]);
       });
     } catch (error) {
       console.error("Error fetching items:", error);
@@ -47,11 +49,15 @@ export default function Home() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: Colors.light.grey }}>
+    <ScrollView 
+      style={{ backgroundColor: Colors.light.grey }}
+      stickyHeaderIndices={[0]}
+      showsVerticalScrollIndicator={false}
+    >
+      {/*Header*/}
+      <SearchHeader />
+      
       <View style={styles.container}>
-
-        {/*Header*/}
-        <SearchHeader />
         {/*Slider*/}
         <PromotionalSlider />
 

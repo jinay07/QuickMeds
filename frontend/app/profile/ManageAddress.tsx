@@ -5,6 +5,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter, useNavigation } from 'expo-router';
 import BackButton from '@/components/BackButton';
 import { getFirestore, collection, deleteDoc, doc, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { db } from '../../services/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors } from '@/constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -63,8 +64,7 @@ export default function ManageAddress() {
   useEffect(() => {
     if (!currentUser) return;
 
-    const db = getFirestore();
-    const q = query(collection(db, 'Users', currentUser.uid, 'Addresses'), orderBy('createdAt', 'desc'));
+    const q = query(collection(db, 'users', currentUser.uid, 'addresses'), orderBy('createdAt', 'desc'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const addressList = snapshot.docs.map(doc => ({
@@ -93,7 +93,7 @@ export default function ManageAddress() {
             if (!currentUser) return;
             try {
               const db = getFirestore();
-              await deleteDoc(doc(db, 'Users', currentUser.uid, 'Addresses', id));
+              await deleteDoc(doc(db, 'users', currentUser.uid, 'addresses', id));
             } catch (error) {
               console.error("Error removing address:", error);
               Alert.alert("Error", "Failed to remove address");

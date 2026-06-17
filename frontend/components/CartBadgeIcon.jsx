@@ -5,7 +5,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
-const CartBadgeIcon = ({ colors, imgWidth, imgHeight }) => {
+const CartBadgeIcon = ({ colors, imgWidth, imgHeight, disablePress = false }) => {
   const router = useRouter();
   const [cartCount, setCartCount] = useState(0);
   const { currentUser } = useAuth();
@@ -15,7 +15,7 @@ const CartBadgeIcon = ({ colors, imgWidth, imgHeight }) => {
 
     // Only set up listener if user is logged in
     if (currentUser) {
-      const cartCollection = collection(db, "Users", currentUser.uid, "Cart");
+      const cartCollection = collection(db, "users", currentUser.uid, "cart");
 
       // Set up listener and store the unsubscribe function
       unsubscribe = onSnapshot(cartCollection, (querySnapshot) => {
@@ -57,12 +57,12 @@ const CartBadgeIcon = ({ colors, imgWidth, imgHeight }) => {
     }
   };
 
+  const Container = disablePress ? View : TouchableOpacity;
+
   return (
-    <TouchableOpacity
-      onPress={handlePress
-      }
-      style={styles.container
-      }
+    <Container
+      {...(!disablePress ? { onPress: handlePress } : {})}
+      style={styles.container}
     >
       <Image
         style={{
@@ -78,7 +78,7 @@ const CartBadgeIcon = ({ colors, imgWidth, imgHeight }) => {
           <Text style={styles.badgeText}>{cartCount}</Text>
         </View>
       )}
-    </TouchableOpacity>
+    </Container>
   );
 };
 

@@ -18,7 +18,11 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Colors } from '../../constants/Colors';
-import * as Google from 'expo-auth-session/providers/google';
+// import { GoogleSignin } from '@react-native-google-signin/google-signin';
+
+// GoogleSignin.configure({
+//   webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
+// });
 
 const { width, height } = Dimensions.get('window');
 const scale = width / 375;
@@ -43,33 +47,8 @@ export default function Signup() {
   const router = useRouter();
   const scrollViewRef = useRef(null);
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    iosClientId: "891553448642-f3qkurfjpkgjbm3tsu3tk9pf37vhspf2.apps.googleusercontent.com",
-    androidClientId: "891553448642-4i1bocovga0svqjfkoi20g66a35353pp.apps.googleusercontent.com",
-    webClientId: "891553448642-baqhh5srijq1v68jl8q9dmaaloqpt1ao.apps.googleusercontent.com",
-  });
-
-  React.useEffect(() => {
-    if (response?.type === 'success') {
-      const { id_token } = response.params;
-      handleGoogleSignIn(id_token);
-    }
-  }, [response]);
-
-  const handleGoogleSignIn = async (idToken) => {
-    setIsLoading(true);
-    try {
-      const result = await loginWithGoogle(idToken);
-      if (result.success) {
-        router.replace('/(tabs)/home');
-      } else {
-        Alert.alert('Google Login Failed', result.error);
-      }
-    } catch (error) {
-      Alert.alert('Error', error.message);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleGoogleSignIn = async () => {
+    Alert.alert('Not Supported', 'Google Sign-in is currently disabled in Expo Go. Please use Email Sign Up.');
   };
 
   // Name validation
@@ -114,16 +93,20 @@ export default function Signup() {
       setPasswordError('Password must be at least 6 characters');
       return false;
     }
+    if (!/^[A-Z]/.test(password)) {
+      setPasswordError('Password must start with a capital letter');
+      return false;
+    }
     if (!/(?=.*[a-z])/.test(password)) {
       setPasswordError('Password must contain a lowercase letter');
       return false;
     }
-    if (!/(?=.*[A-Z])/.test(password)) {
-      setPasswordError('Password must contain an uppercase letter');
-      return false;
-    }
     if (!/(?=.*\d)/.test(password)) {
       setPasswordError('Password must contain a number');
+      return false;
+    }
+    if (!/(?=.*[!@#$%^&*(),.?":{}|<>])/.test(password)) {
+      setPasswordError('Password must contain a special symbol');
       return false;
     }
     setPasswordError('');
@@ -218,7 +201,7 @@ export default function Signup() {
           bounces={false}
         >
           {/* Spacer for Fixed Hero */}
-          <View style={{ height: height * 0.38 }} />
+          <View style={{ height: Platform.OS === 'android' ? height * 0.32 : height * 0.38 }} />
 
           {/* Form Container */}
           <View style={styles.formContainer}>
@@ -298,7 +281,7 @@ export default function Signup() {
                   value={password}
                   onChangeText={(text) => {
                     setPassword(text);
-                    if (passwordError) validatePassword(text);
+                    validatePassword(text); // Always validate for real-time feedback
                     if (confirmPassword) validateConfirmPassword(confirmPassword);
                   }}
                   onBlur={() => validatePassword(password)}
@@ -350,7 +333,7 @@ export default function Signup() {
 
             {/* Password requirements hint */}
             <Text style={styles.hintText}>
-              Password must contain: 6+ characters, uppercase, lowercase, and number
+              Password must start with an uppercase letter, contain a lowercase letter, a number, and a special symbol.
             </Text>
 
             {/* Continue Button */}
@@ -378,8 +361,7 @@ export default function Signup() {
             <View style={styles.socialContainer}>
               <TouchableOpacity
                 style={styles.socialButton}
-                onPress={() => promptAsync()}
-                disabled={!request}
+                onPress={handleGoogleSignIn}
               >
                 <Image
                   source={{ uri: 'https://www.gstatic.com/images/branding/product/2x/googleg_48dp.png' }}
@@ -387,9 +369,11 @@ export default function Signup() {
                   resizeMode="contain"
                 />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.socialButton}>
-                <MaterialIcons name="apple" size={normalize(24)} color="#000" />
-              </TouchableOpacity>
+              {Platform.OS === 'ios' && (
+                <TouchableOpacity style={styles.socialButton}>
+                  <MaterialIcons name="apple" size={normalize(24)} color="#000" />
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Login link */}
@@ -451,8 +435,8 @@ const styles = StyleSheet.create({
     marginTop: -normalize(24),
     paddingHorizontal: normalize(24),
     paddingTop: normalize(32),
-    paddingBottom: normalize(20),
-    minHeight: height * 0.68,
+    paddingBottom: Platform.OS === 'android' ? normalize(40) : normalize(20),
+    minHeight: Platform.OS === 'android' ? height * 0.74 : height * 0.68,
   },
   dragHandleSpacer: {
     height: normalize(10),

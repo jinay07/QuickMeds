@@ -126,9 +126,9 @@ def get_user_chat_context(user_id: str):
         }
 
     try:
-        orders_ref = _db.collection('Users').document(user_id).collection('Orders')
+        orders_ref = _db.collection('orders')
         # Query 3 most recent orders
-        docs = orders_ref.order_by('createdAt', direction=firestore.Query.DESCENDING).limit(3).stream()
+        docs = orders_ref.where('userId', '==', user_id).order_by('createdAt', direction=firestore.Query.DESCENDING).limit(3).stream()
         
         recent_orders = []
         for doc in docs:
@@ -152,9 +152,9 @@ def get_user_chat_context(user_id: str):
                         "quantity": item.get("quantity", 1)
                     })
             
-            # Extract total amount and seller ID
+            # Extract total amount and pharmacy ID
             total_amount = data.get("totalAmount", 0)
-            seller_id = data.get("sellerId", "")
+            seller_id = data.get("pharmacyId", "")
             
             recent_orders.append({
                 "orderId": order_id,

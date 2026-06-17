@@ -1,5 +1,11 @@
+import { SafeAreaView } from 'react-native-safe-area-context';
 import React from "react";
-import { SafeAreaView, KeyboardAvoidingView, StyleSheet, Dimensions, Platform } from "react-native";
+import {
+    KeyboardAvoidingView,
+    StyleSheet,
+    Dimensions,
+    Platform
+} from 'react-native';
 import { useRouter, useNavigation } from "expo-router";
 import BackButton from "@/components/BackButton";
 import EmptyState from "@/components/EmptyState";

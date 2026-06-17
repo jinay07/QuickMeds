@@ -129,20 +129,30 @@ const Search: React.FC = () => {
         try {
             let allProducts: Product[] = [];
 
-            for (const categoryName of categories) {
-                // @ts-ignore
-                const snapshot = await getDocs(collection(db as Firestore, 'products', 'categories', categoryName));
+            const categories = [
+                'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
+                'Health Foods', 'Homeopathy Care', 'Medicines', 
+                'Skin Care', 'Sports Nutrition'
+            ];
+
+            const promises = categories.map(cat => 
+                getDocs(collection(db as Firestore, 'medicines', 'categories', cat))
+            );
+
+            const snapshots = await Promise.all(promises);
+
+            snapshots.forEach((snapshot) => {
                 snapshot.forEach((doc) => {
                     const data = doc.data();
                     allProducts.push({
                         id: doc.id,
                         name: data.name || '',
                         company: data.company || '',
-                        category: data.category || categoryName,
+                        category: data.category || 'Medicines',
                         ...data
                     } as Product);
                 });
-            }
+            });
 
             setProducts(allProducts);
             setFilteredProducts(allProducts);

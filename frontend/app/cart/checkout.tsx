@@ -1,3 +1,4 @@
+import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useState, useEffect } from 'react';
 import {
     View,
@@ -8,10 +9,9 @@ import {
     ActivityIndicator,
     Alert,
     Platform,
-    Image,
-    SafeAreaView
+    Image
 } from 'react-native';
-import { useRouter, useNavigation } from 'expo-router';
+import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -48,17 +48,21 @@ export default function Checkout() {
             headerShown: true,
             headerStyle: { backgroundColor: '#fff' },
             headerTitleStyle: { color: Colors.light.primary, fontWeight: '600', fontSize: 18 },
-            headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
         });
-        fetchData();
-    }, []);
+    }, [navigation]);
+
+    useFocusEffect(
+        React.useCallback(() => {
+            fetchData();
+        }, [currentUser])
+    );
 
     const fetchData = async () => {
         if (!currentUser) return;
         setLoading(true);
         try {
             // 0. Fetch User Location for Distance Calc fallback
-            const userDoc = await getDoc(doc(db, 'Users', currentUser.uid));
+            const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
             if (userDoc.exists()) {
                 const uData = userDoc.data();
                 if (uData.location) setUserLoc(uData.location);
@@ -66,7 +70,7 @@ export default function Checkout() {
 
             // 1. Fetch Addresses
             const addressSnap = await getDocs(
-                collection(db, 'Users', currentUser.uid, 'Addresses')
+                collection(db, 'users', currentUser.uid, 'addresses')
             );
             const addressList = addressSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
             setAddresses(addressList);
@@ -76,37 +80,67 @@ export default function Checkout() {
             }
 
             // 2. Fetch Cart Items
-            const cartSnap = await getDocs(collection(db, 'Users', currentUser.uid, 'Cart'));
+            const cartSnap = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
             const items = [];
+
+            const categoriesList = [
+                'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
+                'Health Foods', 'Homeopathy Care', 'Medicines', 
+                'Skin Care', 'Sports Nutrition'
+            ];
 
             for (const cartDoc of cartSnap.docs) {
                 const cartData = cartDoc.data();
-                // Fetch product details
-                const productRef = doc(db, 'products', 'categories', cartData.category, cartData.id);
-                const productSnap = await getDoc(productRef);
+                const medicineId = cartData.medicineId || cartData.id;
+                
+                let productData = null;
+                let productSnap = null;
 
-                if (productSnap.exists()) {
-                    const productData = productSnap.data();
+                // 1. Try with category if available
+                if (cartData.category) {
+                    const productRef = doc(db, 'medicines', 'categories', cartData.category, medicineId);
+                    productSnap = await getDoc(productRef);
+                    if (productSnap.exists()) productData = productSnap.data();
+                }
 
+                // 2. Fallback to root medicines (legacy)
+                if (!productData) {
+                    const productRef = doc(db, 'medicines', medicineId);
+                    productSnap = await getDoc(productRef);
+                    if (productSnap.exists()) productData = productSnap.data();
+                }
+
+                // 3. Extreme Fallback: Search all categories
+                if (!productData) {
+                    for (const cat of categoriesList) {
+                        const catRef = doc(db, 'medicines', 'categories', cat, medicineId);
+                        const catSnap = await getDoc(catRef);
+                        if (catSnap.exists()) {
+                            productData = catSnap.data();
+                            break;
+                        }
+                    }
+                }
+
+                if (productData) {
                     // Fetch Seller & Price details
-                    let finalPrice = productData.mrp;
+                    let finalPrice = productData.mrp || 100; // Use default if mrp missing
                     let sellerLocation = null;
 
                     if (cartData.sellerid) {
                         // We need to fetch seller location to calc distance
-                        const sellerDoc = await getDoc(doc(db, 'sellers', cartData.sellerid));
+                        const sellerDoc = await getDoc(doc(db, 'pharmacies', cartData.sellerid));
                         if (sellerDoc.exists()) {
-                            sellerLocation = sellerDoc.data().location;
+                            sellerLocation = sellerDoc.data().coordinates;
+                            productData.pharmacyName = sellerDoc.data().name || sellerDoc.data().pharmacyName || cartData.sellerid;
                         }
 
-                        // Fetch specific price
-                        const sellerProductRef = collection(db, 'sellers', cartData.sellerid, 'products');
-                        const sellerProductSnapshot = await getDocs(sellerProductRef);
-                        sellerProductSnapshot.forEach((doc) => {
-                            if (doc.data().productid === cartData.id) {
-                                finalPrice = doc.data().price;
-                            }
-                        });
+                        // Fetch specific price from inventory
+                        const sellerProductRef = doc(db, 'pharmacies', cartData.sellerid, 'inventory', medicineId);
+                        const sellerProductSnap = await getDoc(sellerProductRef);
+                        if (sellerProductSnap.exists()) {
+                            finalPrice = sellerProductSnap.data().price;
+                        }
                     }
 
                     items.push({
@@ -114,7 +148,7 @@ export default function Checkout() {
                         ...cartData,
                         cartId: cartDoc.id,
                         price: finalPrice,
-                        originalPrice: productData.mrp,
+                        originalPrice: productData.mrp || 100,
                         sellerLocation: sellerLocation
                     });
                 }

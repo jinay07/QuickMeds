@@ -2,7 +2,6 @@ import { StyleSheet, StatusBar, View, Text, Image, TouchableOpacity, TextInput, 
 import { Colors } from '../constants/Colors'
 import React, { useState, useEffect } from 'react'
 import { useRouter } from 'expo-router';
-import CartBadgeIcon from './CartBadgeIcon';
 import BackButton from './BackButton';
 
 const SearchHeader = ({ showBackButton = false, title }) => {
@@ -29,15 +28,6 @@ const SearchHeader = ({ showBackButton = false, title }) => {
           <BackButton customStyle={styles.headerBackButton} />
         ) : null}
         <Text style={styles.head_text}>{title || "QuickMeds"}</Text>
-        <TouchableOpacity style={{ marginRight: -5 }}>
-          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-            <CartBadgeIcon
-              imgWidth={25}
-              imgHeight={25}
-              colors={Colors.light.primary}
-            />
-          </View>
-        </TouchableOpacity>
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }} >
@@ -66,7 +56,9 @@ export default SearchHeader;
 const styles = StyleSheet.create({
   header: {
     paddingTop: StatusBar.currentHeight,
-    borderStyle: 'solid'
+    borderStyle: 'solid',
+    backgroundColor: '#ffffff',
+    paddingBottom: 10
   },
   head_text: {
     flex: 1,

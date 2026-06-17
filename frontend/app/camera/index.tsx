@@ -443,7 +443,7 @@ export default function CameraScreen() {
 
           <View style={styles.captureContainer}>
             <TouchableOpacity
-              style={[styles.captureButton, { paddingBottom: Math.max(insets.bottom, 24) }]}
+              style={[styles.captureButton, { paddingBottom: Math.max(insets.bottom, 24) + (Platform.OS === 'android' ? 24 : 0) }]}
               onPress={handleTakePhoto}
             >
               <Text style={styles.captureButtonText}>Capture</Text>

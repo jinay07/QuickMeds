@@ -118,7 +118,6 @@ export default function NeedHelp() {
   const { messages, setMessages, chatHistory, setChatHistory, hasStarted, setHasStarted } = useChatStore();
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -158,22 +157,6 @@ export default function NeedHelp() {
   useEffect(() => {
     if (hasStarted) scrollToBottom();
   }, [messages, isLoading, hasStarted]);
-
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-
-    const show = Keyboard.addListener("keyboardDidShow", (event) => {
-      setKeyboardHeight(event.endCoordinates?.height ?? 0);
-    });
-    const hide = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardHeight(0);
-    });
-
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || isLoading || !currentUser) return;
@@ -263,13 +246,6 @@ export default function NeedHelp() {
     { text: "Find a generic", icon: "search-outline" },
     { text: "App features", icon: "apps-outline" }
   ];
-
-  const androidKeyboardOffset =
-    Platform.OS === "android"
-      ? keyboardHeight > 0
-        ? keyboardHeight + 6
-        : 0
-      : 0;
 
   return (
     // ✅ Use only "left" and "right" edges — bottom is handled by paddingBottom on the input bar
@@ -382,10 +358,9 @@ export default function NeedHelp() {
         <View style={[
           styles.inputBarContainer,
           {
-            marginBottom: androidKeyboardOffset,
             paddingBottom: Platform.OS === "ios"
               ? insets.bottom + 10
-              : Math.max(insets.bottom, 8)
+              : 12
           }
         ]}>
           <View style={styles.inputRow}>

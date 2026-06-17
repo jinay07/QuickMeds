@@ -7,7 +7,7 @@ import { db } from '../../services/firebase';
 import CartProductRow from '@/components/CartProductRow';
 import { Colors } from '@/constants/Colors';
 import { useAuth } from '@/contexts/AuthContext';
-import BackButton from '@/components/BackButton';
+import EmptyState from '@/components/EmptyState';
 
 const Cart = () => {
     const navigation = useNavigation();
@@ -28,6 +28,8 @@ const Cart = () => {
             headerBlurEffect: 'none',
             headerStyle: {
                 backgroundColor: '#ffffff',
+                borderBottomWidth: 1,
+                borderBottomColor: '#eee',
                 ...(Platform.OS === 'ios' && {
                     shadowColor: 'transparent',
                     shadowOpacity: 0,
@@ -39,9 +41,13 @@ const Cart = () => {
                 fontWeight: '600',
                 fontSize: 18,
             },
-            headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
+            headerLeft: () => <View style={{ width: 28, height: 28, margin: 4 }} />,
             headerLeftContainerStyle: {
                 paddingLeft: 15,
+            },
+            headerRight: () => <View style={{ width: 28, height: 28, margin: 4 }} />,
+            headerRightContainerStyle: {
+                paddingRight: 15,
             },
         });
         getItems();
@@ -70,20 +76,42 @@ const Cart = () => {
                 return;
             }
 
-            const cartSnapshot = await getDocs(collection(db, 'Users', currentUser.uid, 'Cart'));
+            const cartSnapshot = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
+
+            const categoriesList = [
+                'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
+                'Health Foods', 'Homeopathy Care', 'Medicines', 
+                'Skin Care', 'Sports Nutrition'
+            ];
 
             const productPromises = cartSnapshot.docs.map(async (cartDoc) => {
                 const cartData = cartDoc.data();
-                const productRef = doc(db, 'products', 'categories', cartData.category, cartData.id);
-                const productSnap = await getDoc(productRef);
-
-                if (productSnap.exists()) {
-                    return {
-                        ...productSnap.data(),
-                        CardId: cartDoc.id,
-                        ...cartData,
-                    };
+                const medicineId = cartData.medicineId || cartData.id;
+                
+                // If the cart has the category saved, fetch it directly
+                if (cartData.category) {
+                    const productRef = doc(db, 'medicines', 'categories', cartData.category, medicineId);
+                    const productSnap = await getDoc(productRef);
+                    if (productSnap.exists()) {
+                        return { ...productSnap.data(), CardId: cartDoc.id, ...cartData };
+                    }
                 }
+
+                // Fallback: Check root just in case
+                let rootSnap = await getDoc(doc(db, 'medicines', medicineId));
+                if (rootSnap.exists()) {
+                    return { ...rootSnap.data(), CardId: cartDoc.id, ...cartData };
+                }
+
+                // Extreme Fallback: Search all 8 categories
+                for (const cat of categoriesList) {
+                    const catRef = doc(db, 'medicines', 'categories', cat, medicineId);
+                    const catSnap = await getDoc(catRef);
+                    if (catSnap.exists()) {
+                        return { ...catSnap.data(), CardId: cartDoc.id, ...cartData };
+                    }
+                }
+                
                 return null;
             });
 
@@ -118,8 +146,21 @@ const Cart = () => {
 
     if (itemList.length === 0 && !refreshing) {
         return (
-            <View style={styles.emptymsg_container}>
-                <Text style={styles.emptymsg}>Cart is Empty</Text>
+            <View style={{ flex: 1, backgroundColor: 'white' }}>
+                <EmptyState
+                    icon="cart"
+                    title="Your Cart is Empty"
+                    subtitle="Looks like you haven't added any medicines to your cart yet."
+                    iconColor={Colors.light.primary}
+                />
+                <View style={{ padding: 20, paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 20) : 30, alignItems: 'center' }}>
+                    <TouchableOpacity
+                        style={[styles.orderButton, { width: '60%' }]}
+                        onPress={() => router.navigate('/(tabs)/home')}
+                    >
+                        <Text style={styles.orderButtonText}>Browse Medicines</Text>
+                    </TouchableOpacity>
+                </View>
             </View>
         );
     }
@@ -127,125 +168,7 @@ const Cart = () => {
     // Calculate total price
     const total = Object.values(productPrices).reduce((sum, price) => sum + (typeof price === 'number' ? price : 0), 0);
 
-    // Move to orders when ordered
-    const moveCartToOrders = async () => {
-        try {
-            setLoading(true);
-
-            const cartCollectionRef = collection(db, 'Users', currentUser.uid, 'Cart');
-            const ordersCollectionRef = collection(db, 'Users', currentUser.uid, 'Orders');
-            const cartSnapshot = await getDocs(cartCollectionRef);
-
-            if (cartSnapshot.empty) {
-                setTimeout(() => Alert.alert('Error', 'Your cart is empty'), 0);
-                setLoading(false);
-                return;
-            }
-
-            const batch: Promise<any>[] = [];
-            const orderPromises: Promise<any>[] = [];
-            for (const cartDoc of cartSnapshot.docs) {
-                const cartData = cartDoc.data();
-
-                // Validate that the required fields exist
-                const { id: productId, category, sellerid: sellerId, quantity } = cartData;
-                if (!productId || !category || !sellerId || !quantity) {
-                    console.error(`Missing data in cart item ${cartDoc.id}:`, cartData);
-                    continue; // Skip this item if data is missing
-                }
-                try {
-                    // Fetch product details
-                    const productRef = doc(db, 'products', 'categories', category, productId);
-                    const productSnap = await getDoc(productRef);
-                    const productData = productSnap.exists() ? productSnap.data() : null;
-                    const productName = productData?.name || `Product ${productId}`;
-                    const mrp = productData?.mrp || 0;
-
-                    // Fetch price from the seller's products subcollection
-                    const sellerProductRef = collection(db, 'sellers', sellerId, 'products');
-                    const sellerProductSnapshot = await getDocs(sellerProductRef);
-
-                    let price = 0;
-                    let sellerFound = false;
-                    sellerProductSnapshot.forEach((doc) => {
-                        if (doc.data().productid === productId) {
-                            price = doc.data().price;
-                            sellerFound = true;
-                        }
-                    });
-
-                    if (!sellerFound) {
-                        console.error(`Seller ${sellerId} does not have product ${productId}`);
-                        price = mrp; // Use MRP as fallback
-                    }
-                    // Multiply MRP and price by quantity
-                    const totalMrp = mrp * quantity;
-                    const totalPrice = price * quantity;
-
-                    // Prepare additional fields for order
-                    const orderData = {
-                        ...cartData,
-                        name: productName, // Include product name for better data availability
-                        mrp: totalMrp,
-                        price: totalPrice,
-                        date: new Date().toISOString(),
-                        status: 'Yet to be Shipped',
-                        orderCreatedAt: new Date(), // Add timestamp for reliable sorting
-                    };
-
-                    // Write to orders collection
-                    const orderDocRef = doc(ordersCollectionRef, cartDoc.id);
-                    orderPromises.push(setDoc(orderDocRef, orderData));
-
-                    // Prepare deletion from cart collection
-                    const cartDocRef = doc(cartCollectionRef, cartDoc.id);
-                    batch.push(deleteDoc(cartDocRef));
-                } catch (error) {
-                    console.error(`Error processing cart item ${cartDoc.id}:`, error);
-                }
-            }
-
-            // Wait for all order documents to be written
-            await Promise.all(orderPromises);
-
-            // Execute all cart item deletions in batch
-            await Promise.all(batch);
-
-            // Show success message and navigate to orders
-            // Show success message and navigate to orders
-            setTimeout(() => {
-                Alert.alert(
-                    'Order Confirmed',
-                    'Your order has been successfully placed!',
-                    [
-                        {
-                            text: 'View Orders',
-                            onPress: () => {
-                                setTimeout(() => {
-                                    router.push('/profile/OrderHistory');
-                                }, 500);
-                            },
-                        },
-                        {
-                            text: 'Continue Shopping',
-                            onPress: () => router.push('/(tabs)/home'),
-                            style: 'cancel',
-                        },
-                    ]
-                );
-            }, 0);
-
-            // Clear the cart items from state
-            setitemList([]);
-            setProductPrices({});
-        } catch (error) {
-            console.error('Error moving cart to orders:', error);
-            setTimeout(() => Alert.alert('Error', 'Failed to place order. Please try again.'), 0);
-        } finally {
-            setLoading(false);
-            refresh(); // Refresh cart data in case something wasn't properly deleted
-        }
-    };
+    // Removed legacy moveCartToOrders function that was dead code
 
     return (
         <View style={styles.container}>
@@ -259,7 +182,7 @@ const Cart = () => {
                 onRefresh={refresh}
                 contentContainerStyle={{ paddingBottom: 150 }}
             />
-            <View style={[styles.bottomContainer, { paddingBottom: insets.bottom + 15 }]}>
+            <View style={[styles.bottomContainer, { paddingBottom: 15 }]}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingHorizontal: 20 }}>
                     <Text style={styles.totalText}>Total: ₹{total.toFixed(2)}</Text>
                 </View>

@@ -25,7 +25,7 @@ const CartProductRow = ({ product, onDelete, sendPrice }) => {
               console.error("User not logged in");
               return;
             }
-            const docRef = doc(db, 'Users', currentUser.uid, 'Cart', product.CardId);
+            const docRef = doc(db, 'users', currentUser.uid, 'cart', product.CardId);
             deleteDoc(docRef)
               .then(() => {
                 onDelete();
@@ -71,27 +71,31 @@ const CartProductRow = ({ product, onDelete, sendPrice }) => {
   }, [fadeAnim]);
 
   const fetchSellerForProduct = async (id) => {
-    const sellersSnapshot = await getDoc(doc(db, 'sellers', product?.sellerid));
-    const sellers = [];
+    try {
+      const pharmacyDoc = await getDoc(doc(db, 'pharmacies', product?.sellerid));
+      if (!pharmacyDoc.exists()) return [];
 
-    const sellerData = sellersSnapshot.data();
-    const productRef = await getDocs(collection(db, 'sellers', product?.sellerid.toString(), 'products'));
-
-    productRef.forEach((productDoc) => {
-      if (productDoc.data().productid === id) {
-        sellers.push({
-          sellerId: sellersSnapshot.id,
-          name: sellerData.name,
-          mobile: sellerData.mobile,
-          location: sellerData.location,
-          address: sellerData.address,
-          price: productDoc.data().price,
-          stock: productDoc.data().stock,
-          category: productDoc.data().category
-        });
-      }
-    });
-    return sellers;
+      const pharmacyData = pharmacyDoc.data();
+      const inventoryDoc = await getDoc(doc(db, 'pharmacies', product?.sellerid, 'inventory', id));
+      
+      if (!inventoryDoc.exists()) return [];
+      
+      const inventoryData = inventoryDoc.data();
+      
+      return [{
+        sellerId: pharmacyDoc.id,
+        name: pharmacyData.name || pharmacyData.businessName,
+        mobile: pharmacyData.mobile || pharmacyData.contactPhone,
+        location: pharmacyData.location || pharmacyData.coordinates,
+        address: pharmacyData.address || pharmacyData.fullAddress,
+        price: typeof inventoryData.price === 'number' ? inventoryData.price : parseFloat(inventoryData.price || '0'),
+        stock: inventoryData.stockQuantity || inventoryData.stock,
+        category: inventoryData.category || ''
+      }];
+    } catch (e) {
+      console.error("Error fetching seller for cart:", e);
+      return [];
+    }
   };
 
   // Calculate discount percentage
@@ -221,7 +225,9 @@ const styles = StyleSheet.create({
   },
   soldbytext: {
     fontFamily: 'sora',
-    fontSize: Platform.OS === 'android' ? 11 : 13
+    fontSize: Platform.OS === 'android' ? 11 : 13,
+    flexShrink: 1,
+    marginRight: 10
   },
   discardText: {
     color: 'grey',
