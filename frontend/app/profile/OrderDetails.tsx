@@ -121,7 +121,7 @@ export default function OrderDetails() {
                     import('firebase/firestore').then(({ getDoc, doc }) => {
                         getDoc(doc(db, 'pharmacies', data.pharmacyId)).then(sellerDoc => {
                             if (sellerDoc.exists()) {
-                                const realName = sellerDoc.data().name || sellerDoc.data().pharmacyName;
+                                const realName = sellerDoc.data().name;
                                 if (realName) {
                                     setOrder((prev: any) => ({ ...prev, pharmacyName: realName }));
                                 }

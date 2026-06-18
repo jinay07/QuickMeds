@@ -173,7 +173,7 @@ const Search: React.FC = () => {
         
         setIsSubmittingRequest(true);
         try {
-            await addDoc(collection(db as Firestore, 'requested_medicines'), {
+            await addDoc(collection(db as Firestore, 'requestedMedicines'), {
                 name: requestMedicineName.trim(),
                 dosage: requestDosage.trim(),
                 status: 'pending',

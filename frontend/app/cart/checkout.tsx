@@ -132,7 +132,7 @@ export default function Checkout() {
                         const sellerDoc = await getDoc(doc(db, 'pharmacies', cartData.sellerid));
                         if (sellerDoc.exists()) {
                             sellerLocation = sellerDoc.data().coordinates;
-                            productData.pharmacyName = sellerDoc.data().name || sellerDoc.data().pharmacyName || cartData.sellerid;
+                            productData.pharmacyName = sellerDoc.data().name || cartData.sellerid;
                         }
 
                         // Fetch specific price from inventory

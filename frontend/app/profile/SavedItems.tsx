@@ -36,7 +36,7 @@ interface SavedItem {
   category: string;
   name: string;
   company: string;
-  des: string;
+  description: string;
   imageUrl: string;
   mrp: number | null;
   price: number;
@@ -68,7 +68,7 @@ export default function SavedForLater() {
           category: sd.category,
           name: sd.name,
           company: sd.company,
-          des: sd.des,
+          description: sd.description,
           imageUrl: sd.imageUrl,
           mrp: sd.mrp,
           price: sd.price,
@@ -298,8 +298,8 @@ export default function SavedForLater() {
                     category: String(item.category),
                     name: String(item.name),
                     company: String(item.company),
-                    image: String(item.imageUrl),
-                    des: String(item.des),
+                    imageUrl: String(item.imageUrl),
+                    description: String(item.description),
                     mrp: item.mrp != null ? String(item.mrp) : ''
                   }
                 })}>

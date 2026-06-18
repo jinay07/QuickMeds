@@ -27,7 +27,7 @@ interface Seller {
 }
 
 const ProductDetail = () => {
-  const { id, category, name, company, image, des, mrp } = useLocalSearchParams();
+  const { id, category, name, company, imageUrl, description, mrp } = useLocalSearchParams();
   const [quantity, setQuantity] = useState(1);
   const navigation = useNavigation();
   const { currentUser } = useAuth();
@@ -81,10 +81,10 @@ const ProductDetail = () => {
                   const pharmacyData = pharmacySnap.data();
                   sellers.push({
                     sellerId: pharmacySnap.id,
-                    name: pharmacyData.name || pharmacyData.businessName,
-                    mobile: pharmacyData.mobile || pharmacyData.contactPhone,
+                    name: pharmacyData.name,
+                    mobile: pharmacyData.contactPhone,
                     location: pharmacyData.location,
-                    address: pharmacyData.address || pharmacyData.fullAddress,
+                    address: pharmacyData.address,
                     price: typeof inventoryData.price === 'number' ? inventoryData.price : parseFloat(inventoryData.price || '0'),
                     stock: inventoryData.stockQuantity || inventoryData.stock,
                     category: inventoryData.category || '',
@@ -147,8 +147,8 @@ const ProductDetail = () => {
         id: (id as string) || '',
         category: (category as string) || '',
         company: (company as string) || '',
-        des: (des as string) || '',
-        imageUrl: (image as string) || '',
+        description: (description as string) || '',
+        imageUrl: (imageUrl as string) || '',
         name: (name as string) || '',
         mrp: mrp ? parseFloat(mrp as string) : null,
         price: inStock ? bestPrice : 0, // Set price to 0 for out-of-stock items
@@ -163,7 +163,7 @@ const ProductDetail = () => {
       console.error(err);
       setTimeout(() => Alert.alert('Error', 'Failed to save for later'), 0);
     }
-  }, [currentUser, id, category, company, des, image, name, mrp, seller]);
+  }, [currentUser, id, category, company, description, imageUrl, name, mrp, seller]);
 
   useEffect(() => {
     navigation.setOptions &&
@@ -325,7 +325,7 @@ const ProductDetail = () => {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }}>
-        <Image source={{ uri: image as string }} style={styles.image} />
+        <Image source={{ uri: imageUrl as string }} style={styles.image} />
         <View style={styles.contentContainer}>
           <View style={styles.headerRow}>
             <Text style={styles.name}>{name}</Text>
@@ -357,7 +357,7 @@ const ProductDetail = () => {
 
           <View style={styles.about_cont}>
             <Text style={styles.about_head}>About</Text>
-            <Text style={styles.about_txt}>{des}</Text>
+            <Text style={styles.about_txt}>{description}</Text>
           </View>
 
           <View style={styles.sellers_container}>

@@ -113,7 +113,7 @@ export default function Login() {
   };
 
   const navigateToSignup = () => {
-    router.push('/auth/signup');
+    router.replace('/auth/signup');
   };
 
   const toggleSecureEntry = () => {

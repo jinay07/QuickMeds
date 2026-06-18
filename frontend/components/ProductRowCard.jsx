@@ -138,8 +138,8 @@ const ProductRowCard = ({ products }) => {
             category: products.category,
             name: products.name,
             company: products.company,
-            image: products.imageUrl,
-            des: products.des,
+            imageUrl: products.imageUrl,
+            description: products.description,
             mrp: products.mrp
           }
         });
@@ -156,8 +156,8 @@ const ProductRowCard = ({ products }) => {
               category: products.category,
               name: products.name,
               company: products.company,
-              image: products.imageUrl,
-              des: products.des,
+              imageUrl: products.imageUrl,
+              description: products.description,
               mrp: products.mrp
             }
           });

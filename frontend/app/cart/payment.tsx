@@ -86,7 +86,7 @@ export default function PaymentProcessing() {
                         name: item.name,
                         quantity: item.quantity,
                         price: item.price,
-                        imageUrl: item.imageUrl || item.image || ''
+                        imageUrl: item.imageUrl || ''
                     })),
                     totalAmount: orderTotal,
                     deliveryFee: sellerDeliveryFee,
@@ -125,10 +125,8 @@ export default function PaymentProcessing() {
             setTimeout(() => {
                 if (router.dismissAll) {
                     router.dismissAll();
-                } else {
-                    router.replace('/(tabs)/home');
                 }
-                setTimeout(() => router.push('/profile/OrderHistory'), 100);
+                router.replace('/profile/OrderHistory');
             }, 2000);
 
         } catch (error) {

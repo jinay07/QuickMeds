@@ -105,7 +105,7 @@ export default function Orders() {
                     import('firebase/firestore').then(({ getDoc, doc }) => {
                         getDoc(doc(db, 'pharmacies', data.pharmacyId)).then(sellerDoc => {
                             if (sellerDoc.exists()) {
-                                const realName = sellerDoc.data().name || sellerDoc.data().pharmacyName;
+                                const realName = sellerDoc.data().name;
                                 if (realName) {
                                     setOrders(currentOrders => 
                                         currentOrders.map(o => o.id === d.id ? { ...o, pharmacyName: realName } : o)
@@ -247,7 +247,7 @@ export default function Orders() {
                     <View style={styles.emptyContainer}>
                         <Ionicons name="cart-outline" size={60} color="#ccc" />
                         <Text style={styles.emptyText}>No orders yet</Text>
-                        <TouchableOpacity style={styles.shopBtn} onPress={() => router.push('/(tabs)/home')}>
+                        <TouchableOpacity style={styles.shopBtn} onPress={() => router.replace('/(tabs)/home')}>
                             <Text style={styles.shopBtnText}>Start Shopping</Text>
                         </TouchableOpacity>
                     </View>

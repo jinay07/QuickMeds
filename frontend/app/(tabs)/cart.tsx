@@ -1,7 +1,8 @@
 import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator, Platform } from 'react-native';
 import React, { useState, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, useRouter } from 'expo-router';
+import { useNavigation, useRouter, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { collection, getDocs, doc, getDoc, deleteDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import CartProductRow from '@/components/CartProductRow';
@@ -50,9 +51,14 @@ const Cart = () => {
                 paddingRight: 15,
             },
         });
-        getItems();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentUser]); // Re-fetch when user changes
+    }, [navigation]);
+
+    useFocusEffect(
+        useCallback(() => {
+            getItems();
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, [currentUser])
+    );
 
     const refresh = () => {
         setRefreshing(true);
