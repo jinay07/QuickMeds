@@ -229,12 +229,25 @@ export default function Checkout() {
 
     const hasPrescriptionRequired = selectedItemsList.some(item => item.requiresPrescription === true || item.requiresPrescription === 'true');
 
-    const pickAndUploadPrescription = async () => {
-        let result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            allowsEditing: true,
-            quality: 0.7,
-        });
+    const uploadPrescriptionFromSource = async (source: 'camera' | 'gallery') => {
+        let result;
+        if (source === 'camera') {
+            const { status } = await ImagePicker.requestCameraPermissionsAsync();
+            if (status !== 'granted') {
+                Alert.alert('Permission Denied', 'Camera access is required to take a photo.');
+                return;
+            }
+            result = await ImagePicker.launchCameraAsync({
+                allowsEditing: true,
+                quality: 0.7,
+            });
+        } else {
+            result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                allowsEditing: true,
+                quality: 0.7,
+            });
+        }
 
         if (!result.canceled && result.assets && result.assets.length > 0) {
             setPrescriptionUploading(true);
@@ -272,6 +285,19 @@ export default function Checkout() {
                 setPrescriptionUploading(false);
             }
         }
+    };
+
+    const pickAndUploadPrescription = () => {
+        Alert.alert(
+            'Upload Prescription',
+            'Choose how you want to provide your prescription',
+            [
+                { text: 'Take Photo', onPress: () => uploadPrescriptionFromSource('camera') },
+                { text: 'Choose from Gallery', onPress: () => uploadPrescriptionFromSource('gallery') },
+                { text: 'Cancel', style: 'cancel' },
+            ],
+            { cancelable: true }
+        );
     };
 
     const handlePay = () => {
