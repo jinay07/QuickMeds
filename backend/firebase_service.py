@@ -37,40 +37,23 @@ def upload_prescription_to_storage(image_bytes: bytes, file_path: str, content_t
     which works with the new .firebasestorage.app bucket format.
     """
     try:
-        import requests as http_requests
         from urllib.parse import quote
-        from google.oauth2 import service_account as sa
-        from google.auth.transport.requests import Request as GoogleAuthRequest
-
-        SCOPES = [
-            'https://www.googleapis.com/auth/firebase.storage',
-            'https://www.googleapis.com/auth/cloud-platform',
-        ]
-        creds = sa.Credentials.from_service_account_file(FIREBASE_KEY_PATH, scopes=SCOPES)
-        creds.refresh(GoogleAuthRequest())
-
-        bucket = 'quickmeds57.appspot.com'
+        # Use firebase_admin storage client (handles authentication internally)
+        from firebase_admin import storage as fb_storage
+        import uuid
+        # No external scopes or service account handling needed here
+        
+        # Get default bucket configured in firebase_admin initialization
+        # Explicitly specify bucket name (matches Firebase project)
+        bucket = fb_storage.bucket('quickmeds57.firebasestorage.app')
+        blob = bucket.blob(file_path)
+        token = uuid.uuid4().hex
+        blob.metadata = {'firebaseStorageDownloadTokens': token}
+        blob.upload_from_string(image_bytes, content_type=content_type)
+        # Build download URL
         encoded_name = quote(file_path, safe='')
-        upload_url = f'https://firebasestorage.googleapis.com/v0/b/{bucket}/o?uploadType=media&name={encoded_name}'
-
-        resp = http_requests.post(
-            upload_url,
-            headers={
-                'Authorization': f'Bearer {creds.token}',
-                'Content-Type': content_type,
-            },
-            data=image_bytes,
-            timeout=30,
-        )
-
-        if resp.ok:
-            data = resp.json()
-            download_token = data.get('downloadTokens', '')
-            url = f'https://firebasestorage.googleapis.com/v0/b/{bucket}/o/{encoded_name}?alt=media&token={download_token}'
-            return url
-        else:
-            print(f'[upload_prescription_to_storage] HTTP {resp.status_code}: {resp.text}')
-            return None
+        url = f'https://firebasestorage.googleapis.com/v0/b/{bucket.name}/o/{encoded_name}?alt=media&token={token}'
+        return url
 
     except Exception as e:
         print(f'[upload_prescription_to_storage] Error: {e}')
