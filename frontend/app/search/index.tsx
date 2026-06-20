@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useNavigation, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { collection, getDocs, Firestore, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, getDocs, Firestore, addDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import Fuse, { IFuseOptions } from 'fuse.js';
 import { db } from '../../services/firebase';
 import ProductRowCard from '../../components/ProductRowCard';
@@ -124,45 +124,35 @@ const Search: React.FC = () => {
         };
     }, []);
 
-    const fetchProducts = async () => {
+    useEffect(() => {
         setLoading(true);
-        try {
+        const unsubscribe = onSnapshot(collection(db as Firestore, 'medicines'), (snapshot) => {
             let allProducts: Product[] = [];
-
-            const categories = [
-                'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
-                'Health Foods', 'Homeopathy Care', 'Medicines', 
-                'Skin Care', 'Sports Nutrition'
-            ];
-
-            const promises = categories.map(cat => 
-                getDocs(collection(db as Firestore, 'medicines', 'categories', cat))
-            );
-
-            const snapshots = await Promise.all(promises);
-
-            snapshots.forEach((snapshot) => {
-                snapshot.forEach((doc) => {
-                    const data = doc.data();
-                    allProducts.push({
-                        id: doc.id,
-                        name: data.name || '',
-                        company: data.company || '',
-                        category: data.category || 'Medicines',
-                        ...data
-                    } as Product);
-                });
+            
+            snapshot.forEach((doc) => {
+                const data = doc.data();
+                allProducts.push({
+                    id: doc.id,
+                    name: data.name || '',
+                    company: data.company || '',
+                    category: data.category || 'Medicines',
+                    ...data
+                } as Product);
             });
 
             setProducts(allProducts);
             setFilteredProducts(allProducts);
-
-        } catch (error) {
-            // eslint-disable-next-line no-console
-            console.error('Error fetching products:', error);
-        } finally {
             setLoading(false);
-        }
+        }, (error) => {
+            console.error('Error fetching products:', error);
+            setLoading(false);
+        });
+
+        return () => unsubscribe();
+    }, []);
+
+    const fetchProducts = async () => {
+        // Handled by onSnapshot above
     };
 
     const handleRequestMedicine = async () => {

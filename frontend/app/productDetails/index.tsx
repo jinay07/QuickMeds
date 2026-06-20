@@ -27,7 +27,7 @@ interface Seller {
 }
 
 const ProductDetail = () => {
-  const { id, category, name, company, imageUrl, description, mrp } = useLocalSearchParams();
+  const { id, category, name, company, imageUrl, description, mrp, packSize, requiresPrescription } = useLocalSearchParams();
   const [quantity, setQuantity] = useState(1);
   const navigation = useNavigation();
   const { currentUser } = useAuth();
@@ -42,7 +42,7 @@ const ProductDetail = () => {
     try {
       // Use currentUser.uid if available, fallback to '1'
       const userId = currentUser?.uid || '1';
-      const userDoc = await getDoc(doc(db, 'users', userId));
+      const userDoc = await getDoc(doc(db, 'customers', userId));
       const userData = userDoc.data();
       if (userData && userData.location instanceof GeoPoint) {
         const { latitude, longitude } = userData.location;
@@ -113,7 +113,7 @@ const ProductDetail = () => {
       setTimeout(() => Alert.alert('Please log in to save items'), 0);
       return;
     }
-    const savedDocRef = doc(db, 'users', currentUser.uid, 'savedItems', id as string);
+    const savedDocRef = doc(db, 'customers', currentUser.uid, 'savedItems', id as string);
     // Prevent duplicates
     const existingDoc = await getDoc(savedDocRef);
     if (existingDoc.exists()) {
@@ -186,10 +186,8 @@ const ProductDetail = () => {
           fontWeight: '600',
           fontSize: 18,
         },
-        headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-        headerLeftContainerStyle: {
-          paddingLeft: 15,
-        },
+        headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+        
         headerRight: () => (
           <View style={styles.headerRightContainer}>
             {currentUser && (
@@ -215,16 +213,63 @@ const ProductDetail = () => {
         const coords = await fetchUserCoordinates();
         let sellers = await fetchSellersForProduct(id);
 
-        // Filter sellers by radius (10km)
+        let maxRadius = 10;
+        let isUserInServiceArea: boolean | null = null; // null means guest/unknown
+
+        // 1. Fetch Global Settings for Max Radius
+        try {
+          const settingsDoc = await getDoc(doc(db, 'settings', 'global'));
+          if (settingsDoc.exists() && settingsDoc.data().deliveryRadiusKm) {
+            maxRadius = Number(settingsDoc.data().deliveryRadiusKm);
+          }
+        } catch (e) {
+          console.error("Failed to load global settings", e);
+        }
+
+        // 2. Fetch User's Pincode & Check Service Area
+        if (currentUser?.uid) {
+          try {
+            const addrSnap = await getDocs(collection(db, 'customers', currentUser.uid, 'addresses'));
+            if (!addrSnap.empty) {
+              const userPincode = addrSnap.docs[0].data().pincode;
+              
+              // Fetch all Service Areas to find a match (since pincode is now a comma-separated string)
+              const areaSnap = await getDocs(collection(db, 'serviceAreas'));
+              const matchingArea = areaSnap.docs.find(doc => {
+                const areaData = doc.data();
+                if (areaData.isActive === false) return false;
+                const pList = areaData.pincode ? String(areaData.pincode).split(',').map(p => p.trim()) : [];
+                return pList.includes(String(userPincode));
+              });
+
+              if (matchingArea) {
+                isUserInServiceArea = true;
+              } else {
+                isUserInServiceArea = false;
+              }
+            }
+          } catch (e) {
+            console.error("Failed to load user address or service area", e);
+          }
+        }
+
+        // 3. Filter sellers by pure radius
         if (coords) {
           sellers = sellers.filter(seller => {
             if (!seller.geoPoint) return false;
-            // Calculate distance in km
+
+            // If user's pincode is not in any active service area, block delivery (Out of Stock)
+            if (isUserInServiceArea === false) {
+              return false; 
+            }
+
+            // Pure Radius Check (no manual mapping required!)
             const distance = getDistance(
               coords,
               { latitude: seller.geoPoint.latitude, longitude: seller.geoPoint.longitude }
             ) / 1000;
-            return distance <= 10; // 10km radius
+            
+            return distance <= maxRadius; 
           });
         }
 
@@ -268,7 +313,7 @@ const ProductDetail = () => {
         return;
       }
 
-      const cartSnapshot = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
+      const cartSnapshot = await getDocs(collection(db, 'customers', currentUser.uid, 'cart'));
       const existingCartItem = cartSnapshot.docs.find((docSnap) => {
         const data = docSnap.data();
         return data.id === id && data.sellerid === selectedSeller?.sellerId;
@@ -279,7 +324,7 @@ const ProductDetail = () => {
         return;
       }
 
-      await addDoc(collection(db, 'users', currentUser.uid, 'cart'), {
+      await addDoc(collection(db, 'customers', currentUser.uid, 'cart'), {
         id: (id as string) || '',
         medicineId: (id as string) || '', // Added to align with new schema
         category: (category as string) || '',
@@ -331,6 +376,14 @@ const ProductDetail = () => {
             <Text style={styles.name}>{name}</Text>
           </View>
           <Text style={styles.name_company}>by {String(company).replace(';', '')}</Text>
+          {packSize && (
+            <Text style={styles.packSizeText}>Pack Size: {packSize}</Text>
+          )}
+          {requiresPrescription === 'true' && (
+            <View style={styles.rxBadge}>
+              <Text style={styles.rxBadgeText}>⚠️ Prescription Required</Text>
+            </View>
+          )}
           <View style={styles.price_quantity_cont}>
             {seller.length === 0 || !selectedSeller ? (
               <Text style={styles.priceNotAvail}>out of stock</Text>
@@ -605,7 +658,28 @@ const styles = StyleSheet.create({
   discount: {
     fontFamily: 'sora_sbold',
     fontSize: 16,
-    color: 'green',
+    color: 'green'
+  },
+  packSizeText: {
+    fontSize: 13,
+    color: '#666',
+    fontFamily: 'sora',
+    marginTop: 4,
+  },
+  rxBadge: {
+    backgroundColor: '#ffebee',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#ffcdd2'
+  },
+  rxBadgeText: {
+    color: '#d32f2f',
+    fontSize: 12,
+    fontFamily: 'sora_sbold'
   },
   crossedMRP: {
     fontFamily: 'sora',

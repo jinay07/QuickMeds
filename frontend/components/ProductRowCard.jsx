@@ -64,7 +64,7 @@ const ProductRowCard = ({ products }) => {
       const auth = getAuth();
       let coords = null;
       if (auth.currentUser) {
-        const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid));
+        const userDoc = await getDoc(doc(db, 'customers', auth.currentUser.uid));
         if (userDoc.exists() && userDoc.data().location) {
           coords = { latitude: userDoc.data().location.latitude, longitude: userDoc.data().location.longitude };
         }
@@ -140,7 +140,9 @@ const ProductRowCard = ({ products }) => {
             company: products.company,
             imageUrl: products.imageUrl,
             description: products.description,
-            mrp: products.mrp
+            mrp: products.mrp,
+            packSize: products.packSize,
+            requiresPrescription: products.requiresPrescription ? 'true' : 'false'
           }
         });
       }, 10);
@@ -158,7 +160,9 @@ const ProductRowCard = ({ products }) => {
               company: products.company,
               imageUrl: products.imageUrl,
               description: products.description,
-              mrp: products.mrp
+              mrp: products.mrp,
+              packSize: products.packSize,
+              requiresPrescription: products.requiresPrescription ? 'true' : 'false'
             }
           });
         } catch (secondError) {
@@ -211,6 +215,14 @@ const ProductRowCard = ({ products }) => {
           <Text style={styles.companyName} numberOfLines={1} ellipsizeMode="tail">
             by {String(products.company).replace(';', '')}
           </Text>
+          {products.packSize && (
+            <Text style={styles.packSizeText}>{products.packSize}</Text>
+          )}
+          {products.requiresPrescription && (
+            <View style={styles.rxBadge}>
+              <Text style={styles.rxBadgeText}>Prescription Required</Text>
+            </View>
+          )}
           {seller.length === 0 ? (
             <Text style={styles.priceNotAvail}>out of stock</Text>
           ) : (
@@ -315,6 +327,27 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
     color: '#888888',
     fontSize: 13
+  },
+  packSizeText: {
+    fontSize: 12,
+    color: '#888',
+    fontFamily: 'sora',
+    marginTop: 2
+  },
+  rxBadge: {
+    backgroundColor: '#ffebee',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: '#ffcdd2'
+  },
+  rxBadgeText: {
+    color: '#d32f2f',
+    fontSize: 10,
+    fontFamily: 'sora_sbold'
   }
 });
 

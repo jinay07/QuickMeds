@@ -29,7 +29,7 @@ const ProductGridCard = ({ products }) => {
       const auth = getAuth();
       let coords = null;
       if (auth.currentUser) {
-        const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid));
+        const userDoc = await getDoc(doc(db, 'customers', auth.currentUser.uid));
         if (userDoc.exists() && userDoc.data().location) {
           coords = { latitude: userDoc.data().location.latitude, longitude: userDoc.data().location.longitude };
         }

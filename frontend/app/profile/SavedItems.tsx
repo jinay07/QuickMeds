@@ -3,7 +3,7 @@ import { View, Text, FlatList, ActivityIndicator, StyleSheet, Alert, TouchableOp
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '../../services/firebase';
-import { collection, getDocs, deleteDoc, doc, getDoc, updateDoc, collectionGroup, query, where } from 'firebase/firestore';
+import { collection, getDocs, deleteDoc, doc, getDoc, updateDoc, collectionGroup, query, where, onSnapshot } from 'firebase/firestore';
 import OrderedProductRow from '../../components/OrderedProductRow';
 import { Colors } from '../../constants/Colors';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -53,49 +53,54 @@ export default function SavedForLater() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Define fetchSaved function
-  const fetchSaved = async () => {
+  useEffect(() => {
     if (!currentUser) return;
     setLoading(true);
-    try {
-      const snap = await getDocs(collection(db, 'users', currentUser.uid, 'savedItems'));
-      // Map saved document data
-      const items = snap.docs.map(d => {
-        const sd = d.data();
-        return {
-          CardId: d.id,
-          id: sd.id,
-          category: sd.category,
-          name: sd.name,
-          company: sd.company,
-          description: sd.description,
-          imageUrl: sd.imageUrl,
-          mrp: sd.mrp,
-          price: sd.price,
-          quantity: sd.quantity || 1,
-          date: sd.date,
-          status: sd.status || 'Saved',
-          inStock: sd.inStock !== false, // Default to true unless explicitly false
-        };
-      });
 
-      // Sort items by date
-      items.sort((a, b) => {
-        const aTime = a.date?.toDate ? a.date.toDate().getTime() : new Date(a.date).getTime();
-        const bTime = b.date?.toDate ? b.date.toDate().getTime() : new Date(b.date).getTime();
-        return bTime - aTime;
-      });
+    const unsubscribe = onSnapshot(collection(db, 'customers', currentUser.uid, 'savedItems'), async (snap) => {
+      try {
+        const items = snap.docs.map(d => {
+          const sd = d.data();
+          return {
+            CardId: d.id,
+            id: sd.id || sd.medicineId,
+            category: sd.category,
+            name: sd.name,
+            company: sd.company,
+            description: sd.description,
+            imageUrl: sd.imageUrl,
+            mrp: sd.mrp,
+            price: sd.price,
+            quantity: sd.quantity || 1,
+            date: sd.date,
+            status: sd.status || 'Saved',
+            inStock: sd.inStock !== false,
+          };
+        });
 
-      // Update stock status and prices for in-stock items only
-      const updatedItems = await checkStockAndUpdatePrices(items);
-      setSavedItems(updatedItems ?? items);
-    } catch (err) {
-      console.error(err);
-      Alert.alert('Error', 'Failed to load saved items');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+        items.sort((a, b) => {
+          const aTime = a.date?.toDate ? a.date.toDate().getTime() : new Date(a.date || 0).getTime();
+          const bTime = b.date?.toDate ? b.date.toDate().getTime() : new Date(b.date || 0).getTime();
+          return bTime - aTime;
+        });
+
+        const updatedItems = await checkStockAndUpdatePrices(items as any);
+        setSavedItems(updatedItems ?? items);
+      } catch (err) {
+        console.error(err);
+        Alert.alert('Error', 'Failed to load saved items');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [currentUser]);
+
+  const fetchSaved = async () => {
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 500);
   };
 
   // Function to check stock status and fetch prices for in-stock products
@@ -114,7 +119,7 @@ export default function SavedForLater() {
       item.inStock = stockStatus.inStock;
 
       // Update Firestore with stock status
-      await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
+      await updateDoc(doc(db, 'customers', currentUser.uid, 'savedItems', item.CardId), {
         inStock: stockStatus.inStock
       });
 
@@ -149,7 +154,7 @@ export default function SavedForLater() {
           console.log(`Updating price for in-stock item: ${item.name} from ${item.price} to ${newPrice}`);
 
           // Update Firestore
-          await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
+          await updateDoc(doc(db, 'customers', currentUser.uid, 'savedItems', item.CardId), {
             price: newPrice
           });
 
@@ -162,7 +167,7 @@ export default function SavedForLater() {
           console.log(`Setting price to 0 for out-of-stock item: ${item.name}`);
 
           // Update Firestore
-          await updateDoc(doc(db, 'users', currentUser.uid, 'savedItems', item.CardId), {
+          await updateDoc(doc(db, 'customers', currentUser.uid, 'savedItems', item.CardId), {
             price: 0
           });
 
@@ -229,10 +234,8 @@ export default function SavedForLater() {
         fontWeight: '600',
         fontSize: 18,
       },
-      headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-      headerLeftContainerStyle: {
-        paddingLeft: 15,
-      },
+      headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+      
       headerRight: () => (
         <TouchableOpacity
           onPress={fetchSaved}
@@ -256,7 +259,7 @@ export default function SavedForLater() {
   const removeSaved = async (itemId: string) => {
     if (!currentUser) return;
     try {
-      await deleteDoc(doc(db, 'users', currentUser.uid, 'savedItems', itemId));
+      await deleteDoc(doc(db, 'customers', currentUser.uid, 'savedItems', itemId));
       setSavedItems(items => items.filter(i => i.CardId !== itemId));
     } catch (err) {
       console.error(err);

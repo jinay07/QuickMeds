@@ -106,7 +106,7 @@ function RootLayoutNav() {
         try {
           const location = await Location.getCurrentPositionAsync({});
           if (currentUser) {
-            const userRef = doc(db, 'users', currentUser.uid);
+            const userRef = doc(db, 'customers', currentUser.uid);
             await setDoc(userRef, {
               location: new GeoPoint(location.coords.latitude, location.coords.longitude)
             }, { merge: true });

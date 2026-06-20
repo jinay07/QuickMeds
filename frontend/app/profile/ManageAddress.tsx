@@ -54,17 +54,15 @@ export default function ManageAddress() {
         fontWeight: '600',
         fontSize: 18,
       },
-      headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-      headerLeftContainerStyle: {
-        paddingLeft: 15,
-      },
+      headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+      
     });
   }, [navigation]);
 
   useEffect(() => {
     if (!currentUser) return;
 
-    const q = query(collection(db, 'users', currentUser.uid, 'addresses'), orderBy('createdAt', 'desc'));
+    const q = query(collection(db, 'customers', currentUser.uid, 'addresses'), orderBy('createdAt', 'desc'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const addressList = snapshot.docs.map(doc => ({
@@ -93,7 +91,7 @@ export default function ManageAddress() {
             if (!currentUser) return;
             try {
               const db = getFirestore();
-              await deleteDoc(doc(db, 'users', currentUser.uid, 'addresses', id));
+              await deleteDoc(doc(db, 'customers', currentUser.uid, 'addresses', id));
             } catch (error) {
               console.error("Error removing address:", error);
               Alert.alert("Error", "Failed to remove address");

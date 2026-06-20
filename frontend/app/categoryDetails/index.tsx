@@ -1,7 +1,7 @@
 import { View, FlatList, ActivityIndicator, StyleSheet, Text, Platform } from 'react-native';
 import React, { useState, useEffect } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import ProductRowCard from '../../components/ProductRowCard';
 import BackButton from '../../components/BackButton';
@@ -38,56 +38,39 @@ const CatDetail: React.FC = () => {
           fontWeight: '600',
           fontSize: 18,
         },
-        headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-        headerLeftContainerStyle: {
-          paddingLeft: 15,
-        },
+        headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+        
         headerTitleAlign: 'center',
       });
     getItems();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name]);
 
-  const getItems = async () => {
+  useEffect(() => {
     setItemList([]);
-    try {
-      if (!name) {
-        setLoading(false);
-        return;
-      }
-
-      const cleanName = name.toString().trim();
-      let items: Product[] = [];
-
-      // Strategy 1: Subcollection path (products/categories/[CategoryName])
-      // This matches the pattern seen in home.jsx
-      try {
-        const subCollRef = collection(db, 'medicines', 'categories', cleanName);
-        const subCollSnapshot = await getDocs(subCollRef);
-        items = subCollSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-      } catch (e) {
-        console.log("Subcollection fetch failed", e);
-      }
-
-      // Strategy 2: Category query on root (products collection where category == Name)
-      // This covers the flattened database structure case
-      if (items.length === 0) {
-        try {
-          const q = query(collection(db, 'medicines'), where('category', '==', cleanName));
-          const querySnapshot = await getDocs(q);
-          const queryItems = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-          items = [...items, ...queryItems];
-        } catch (e) {
-          console.log("Root collection query failed", e);
-        }
-      }
-
-      setItemList(items);
-    } catch (error) {
-      console.error("Error fetching category items:", error);
-      setItemList([]);
+    if (!name) {
+      setLoading(false);
+      return;
     }
-    setLoading(false);
+
+    setLoading(true);
+    const cleanName = name.toString().trim();
+    const q = query(collection(db, 'medicines'), where('category', '==', cleanName));
+    
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const items = querySnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as any));
+      setItemList(items);
+      setLoading(false);
+    }, (error) => {
+      console.error("Error listening to category items:", error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [name]);
+
+  const getItems = async () => {
+    // Handled by onSnapshot above
   };
 
   if (loading) {

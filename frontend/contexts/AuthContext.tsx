@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const user = userCredential.user;
 
       // Create a user document in Firestore
-      await setDoc(doc(db, "users", user.uid), {
+      await setDoc(doc(db, "customers", user.uid), {
         name: name,
         email: email,
         mobile: mobile || '',
@@ -112,11 +112,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const user = userCredential.user;
 
       // Check if user document exists, if not create one
-      const docRef = doc(db, "users", user.uid);
+      const docRef = doc(db, "customers", user.uid);
       const docSnap = await getDoc(docRef);
 
       if (!docSnap.exists()) {
-        await setDoc(doc(db, "users", user.uid), {
+        await setDoc(doc(db, "customers", user.uid), {
           name: user.displayName || 'User',
           email: user.email,
           role: "customer",
@@ -172,7 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCurrentUser(user);
       if (user) {
         try {
-          const docRef = doc(db, "users", user.uid);
+          const docRef = doc(db, "customers", user.uid);
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
             setUserData(docSnap.data());

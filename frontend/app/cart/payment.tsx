@@ -8,6 +8,7 @@ import { Colors } from '@/constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/delivery';
 import { getDistance } from 'geolib';
+import { sendAdminNotification } from '../../utils/notifications';
 
 export default function PaymentProcessing() {
     const router = useRouter();
@@ -27,47 +28,51 @@ export default function PaymentProcessing() {
             await new Promise(resolve => setTimeout(resolve, 3000));
             setStatus('Confirming Order...');
 
-            const { items, address, groupedItems, totalAmount, fees } = params;
+            const { items, address, groupedItems, totalAmount, fees, prescriptionUrl, requiresPrescription, ocrStatus, ocrConfidence, paymentMethod, travelTime } = params;
             const parsedItems = JSON.parse(items as string);
             const parsedAddress = JSON.parse(address as string);
             const parsedGroupedItems = JSON.parse(groupedItems as string);
             const parsedFees = fees ? JSON.parse(fees as string) : { deliveryFee: 40, platformFee: 5, gst: 0 };
+            const parsedTravelTime = travelTime ? parseInt(travelTime as string, 10) : 15;
+
+            const isPrescriptionRequired = requiresPrescription === 'true';
+            let initialStatus = 'pending';
+            if (isPrescriptionRequired) {
+                if (ocrStatus === 'approved') {
+                    initialStatus = 'pending'; // Auto-approved, ready for pharmacy
+                } else {
+                    initialStatus = 'Pending Verification'; // Admin must review
+                }
+            }
 
             const batch = writeBatch(db);
             const ordersRef = collection(db, 'orders');
-            const cartRef = collection(db, 'users', currentUser.uid, 'cart');
+            const cartRef = collection(db, 'customers', currentUser.uid, 'cart');
+
+            const numSellers = Object.keys(parsedGroupedItems).length;
 
             // Create Order for each Seller Group
             for (const sellerId of Object.keys(parsedGroupedItems)) {
                 const sellerItems = parsedGroupedItems[sellerId];
                 const sellerItemTotal = sellerItems.reduce((sum: number, item: any) => sum + (item.price * item.quantity), 0);
 
-                // Distribute fees proportionally or per order?
-                // Logic: 
-                // GST is per item total (12%)
-                // Delivery Fee is flat 40 per seller order
-                // Platform Fee is flat 5 per seller order (or split? let's keep it simple: 5 per order for now to cover costs)
-
                 const sellerGST = sellerItemTotal * 0.12;
-                const sellerDeliveryFee = 40;
-                const sellerPlatformFee = 5;
+                const sellerDeliveryFee = parsedFees.deliveryFee / numSellers;
+                const sellerPlatformFee = parsedFees.platformFee / numSellers;
 
                 const orderTotal = sellerItemTotal + sellerGST + sellerDeliveryFee + sellerPlatformFee;
 
-                // Calculate Realistic ETA
-                // We use the first item's seller location to calculate distance
-                let travelTime = 15; // default
-                if (sellerItems.length > 0 && sellerItems[0].sellerLocation && parsedAddress.location) {
-                    // If address has location (it should if selected from map, otherwise fallback)
-                    // Assuming address might not have lat/lng if manually entered without map? 
-                    // For now fallback to default if missing.
-                }
+                // --- Fee Distribution (Swiggy Model) ---
+                const COMMISSION_RATE = 0.10; // 10% commission on item total
+                const commissionAmount = sellerItemTotal * COMMISSION_RATE;
+                
+                const pharmacyPayout = (sellerItemTotal + sellerGST) - commissionAmount;
+                const deliveryPartnerPayout = sellerDeliveryFee; // 100% of delivery fee to driver
+                const quickMedsRevenue = sellerPlatformFee + commissionAmount;
+                // ----------------------------------------
 
-                // Use random realistic travel time between 10-40 mins for simulation if we can't calc real distance
-                // Or use the utility if we have coordinates.
-                // Since we don't have easy access to seller coords here without fetching, let's use a realistic random within QuickMeds promise.
-                const randomTravel = Math.floor(Math.random() * (30 - 10 + 1)) + 10;
-                const deliveryWindow = calculateDeliveryWindow(randomTravel);
+                // Use exact travel time passed from checkout to guarantee identical ETA
+                const deliveryWindow = calculateDeliveryWindow(parsedTravelTime);
 
                 const newOrderRef = doc(ordersRef); // Auto ID
                 const orderData = {
@@ -77,21 +82,24 @@ export default function PaymentProcessing() {
                     pharmacyName: sellerItems[0]?.pharmacyName || 'QuickMeds Pharmacy',
                     pharmacyAddress: sellerItems[0]?.pharmacyAddress || '',
                     deliveryPartnerId: null,
-                    status: 'pending',
+                    status: initialStatus,
                     statusHistory: [
-                        { status: 'pending', timestamp: new Date(), message: 'Order has been placed successfully.' }
+                        { status: initialStatus, timestamp: new Date(), message: isPrescriptionRequired ? 'Order placed. Pending prescription verification by pharmacist.' : 'Order has been placed successfully.' }
                     ],
+                    prescriptionUrl: isPrescriptionRequired ? prescriptionUrl : null,
+                    requiresPrescription: isPrescriptionRequired,
                     items: sellerItems.map((item: any) => ({
                         medicineId: item.id || item.medicineId || item.productid,
                         name: item.name,
                         quantity: item.quantity,
                         price: item.price,
-                        imageUrl: item.imageUrl || ''
+                        imageUrl: item.imageUrl || '',
+                        category: item.category || 'Uncategorized'
                     })),
                     totalAmount: orderTotal,
                     deliveryFee: sellerDeliveryFee,
-                    paymentMethod: 'cash', // Hardcoded until payment UI passes it
-                    paymentStatus: 'pending',
+                    paymentMethod: paymentMethod || 'Cash on Delivery',
+                    paymentStatus: paymentMethod === 'Cash on Delivery' ? 'pending' : 'completed',
                     deliveryAddress: parsedAddress,
                     isDeleted: false,
                     createdAt: new Date(),
@@ -102,11 +110,31 @@ export default function PaymentProcessing() {
                         itemTotal: sellerItemTotal,
                         gst: sellerGST,
                         deliveryFee: sellerDeliveryFee,
-                        platformFee: sellerPlatformFee
+                        platformFee: sellerPlatformFee,
+                        commissionAmount: commissionAmount
+                    },
+                    payouts: {
+                        pharmacy: pharmacyPayout,
+                        deliveryPartner: deliveryPartnerPayout,
+                        platform: quickMedsRevenue
                     }
                 };
 
                 batch.set(newOrderRef, orderData);
+
+                // Add to Prescriptions Collection if required
+                if (isPrescriptionRequired && prescriptionUrl) {
+                    const rxRef = doc(collection(db, 'prescriptions'));
+                    batch.set(rxRef, {
+                        userId: currentUser.uid,
+                        orderId: newOrderRef.id,
+                        imageUrl: prescriptionUrl,
+                        status: ocrStatus === 'approved' ? 'Approved' : 'Pending Review',
+                        ocrConfidence: Number(ocrConfidence || 0),
+                        createdAt: new Date(),
+                        medicines: sellerItems.map((i: any) => i.name)
+                    });
+                }
 
                 // Delete from Cart
                 sellerItems.forEach((item: any) => {
@@ -115,6 +143,25 @@ export default function PaymentProcessing() {
                         batch.delete(ref);
                     }
                 });
+
+                // Send Admin Notifications
+                sendAdminNotification(
+                    'Order',
+                    'New Order Placed',
+                    `Order #${newOrderRef.id.slice(0, 8).toUpperCase()} placed by user.`,
+                    newOrderRef.id,
+                    '/dashboard/orders'
+                );
+
+                if (isPrescriptionRequired && ocrStatus === 'needs_review') {
+                    sendAdminNotification(
+                        'Prescription',
+                        'Prescription Manual Review',
+                        `Order #${newOrderRef.id.slice(0, 8).toUpperCase()} requires manual prescription verification.`,
+                        newOrderRef.id,
+                        '/dashboard/prescriptions'
+                    );
+                }
             }
 
             await batch.commit();
@@ -126,7 +173,12 @@ export default function PaymentProcessing() {
                 if (router.dismissAll) {
                     router.dismissAll();
                 }
-                router.replace('/profile/OrderHistory');
+                // Go to Home first so it becomes the bottom of the stack
+                router.replace('/(tabs)/home');
+                // Then push OrderHistory so the back button goes to Home
+                setTimeout(() => {
+                    router.push('/profile/OrderHistory');
+                }, 100);
             }, 2000);
 
         } catch (error) {

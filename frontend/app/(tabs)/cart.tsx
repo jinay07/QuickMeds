@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRouter, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { collection, getDocs, doc, getDoc, deleteDoc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, deleteDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import CartProductRow from '@/components/CartProductRow';
 import { Colors } from '@/constants/Colors';
@@ -19,6 +19,24 @@ const Cart = () => {
     const [refreshing, setRefreshing] = useState(false);
     const { currentUser } = useAuth();
     const [productPrices, setProductPrices] = useState<Record<string, number>>({}); // Store prices by product ID
+    const [minOrderAmount, setMinOrderAmount] = useState(99);
+
+    useEffect(() => {
+        const fetchSettings = async () => {
+            try {
+                const settingsDoc = await getDoc(doc(db, 'settings', 'global'));
+                if (settingsDoc.exists()) {
+                    const sData = settingsDoc.data();
+                    if (sData.minimumOrderAmount !== undefined) {
+                        setMinOrderAmount(Number(sData.minimumOrderAmount));
+                    }
+                }
+            } catch (e) {
+                console.error("Error fetching global settings in cart:", e);
+            }
+        };
+        fetchSettings();
+    }, []);
 
     useEffect(() => {
         navigation.setOptions({
@@ -53,9 +71,10 @@ const Cart = () => {
         });
     }, [navigation]);
 
+    // useFocusEffect is no longer strictly needed for fetching because onSnapshot 
+    // stays alive as long as the component is mounted, but it's safe to keep if other things need it.
     useFocusEffect(
         useCallback(() => {
-            getItems();
             // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [currentUser])
     );
@@ -72,63 +91,52 @@ const Cart = () => {
         }));
     };
 
-    const getItems = async () => {
-        try {
+    useEffect(() => {
+        if (!currentUser) {
             setitemList([]);
-            // If not logged in, show empty cart
-            if (!currentUser) {
+            setLoading(false);
+            setRefreshing(false);
+            return;
+        }
+
+        setLoading(true);
+        const unsubscribe = onSnapshot(collection(db, 'customers', currentUser.uid, 'cart'), async (cartSnapshot) => {
+            try {
+                const productPromises = cartSnapshot.docs.map(async (cartDoc) => {
+                    const cartData = cartDoc.data();
+                    const medicineId = cartData.medicineId || cartData.id;
+                    
+                    const rootSnap = await getDoc(doc(db, 'medicines', medicineId));
+                    if (rootSnap.exists()) {
+                        return { ...rootSnap.data(), CardId: cartDoc.id, ...cartData };
+                    }
+                    
+                    return null;
+                });
+
+                const products = (await Promise.all(productPromises)).filter((product) => product !== null);
+                setitemList(products as any[]);
                 setLoading(false);
                 setRefreshing(false);
-                return;
+            } catch (error) {
+                console.error('Error fetching cart items:', error);
+                setLoading(false);
+                setRefreshing(false);
             }
-
-            const cartSnapshot = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
-
-            const categoriesList = [
-                'Ayurvedic Products', 'Diabetic Care', 'Fitness Supplements', 
-                'Health Foods', 'Homeopathy Care', 'Medicines', 
-                'Skin Care', 'Sports Nutrition'
-            ];
-
-            const productPromises = cartSnapshot.docs.map(async (cartDoc) => {
-                const cartData = cartDoc.data();
-                const medicineId = cartData.medicineId || cartData.id;
-                
-                // If the cart has the category saved, fetch it directly
-                if (cartData.category) {
-                    const productRef = doc(db, 'medicines', 'categories', cartData.category, medicineId);
-                    const productSnap = await getDoc(productRef);
-                    if (productSnap.exists()) {
-                        return { ...productSnap.data(), CardId: cartDoc.id, ...cartData };
-                    }
-                }
-
-                // Fallback: Check root just in case
-                let rootSnap = await getDoc(doc(db, 'medicines', medicineId));
-                if (rootSnap.exists()) {
-                    return { ...rootSnap.data(), CardId: cartDoc.id, ...cartData };
-                }
-
-                // Extreme Fallback: Search all 8 categories
-                for (const cat of categoriesList) {
-                    const catRef = doc(db, 'medicines', 'categories', cat, medicineId);
-                    const catSnap = await getDoc(catRef);
-                    if (catSnap.exists()) {
-                        return { ...catSnap.data(), CardId: cartDoc.id, ...cartData };
-                    }
-                }
-                
-                return null;
-            });
-
-            const products = (await Promise.all(productPromises)).filter((product) => product !== null);
-            setitemList(products as any[]);
+        }, (error) => {
+            console.error('Snapshot error:', error);
             setLoading(false);
-        } catch (error) {
-            console.error('Error fetching cart items:', error);
-            setLoading(false);
-        }
-        setRefreshing(false);
+            setRefreshing(false);
+        });
+
+        return () => unsubscribe();
+    }, [currentUser]);
+
+    const getItems = async () => {
+        // onSnapshot handles real-time updates now.
+        // We keep this function for the manual pull-to-refresh if user really wants to pull
+        setRefreshing(true);
+        setTimeout(() => setRefreshing(false), 500);
     };
 
     if (loading) {
@@ -173,6 +181,7 @@ const Cart = () => {
 
     // Calculate total price
     const total = Object.values(productPrices).reduce((sum, price) => sum + (typeof price === 'number' ? price : 0), 0);
+    const isBelowMinOrder = total > 0 && total < minOrderAmount;
 
     // Removed legacy moveCartToOrders function that was dead code
 
@@ -192,10 +201,18 @@ const Cart = () => {
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingHorizontal: 20 }}>
                     <Text style={styles.totalText}>Total: ₹{total.toFixed(2)}</Text>
                 </View>
+                {isBelowMinOrder && (
+                    <Text style={{ color: '#dc3545', fontSize: 13, marginBottom: 10, textAlign: 'center', marginHorizontal: 20, fontWeight: '500' }}>
+                        Add ₹{(minOrderAmount - total).toFixed(2)} more to proceed to checkout
+                    </Text>
+                )}
                 <TouchableOpacity
-                    style={[styles.orderButton, loading && styles.orderButtonDisabled]}
-                    onPress={() => router.push('/cart/checkout')}
-                    disabled={loading}
+                    style={[styles.orderButton, (loading || isBelowMinOrder) && styles.orderButtonDisabled]}
+                    onPress={() => {
+                        if (isBelowMinOrder) return;
+                        router.push('/cart/checkout');
+                    }}
+                    disabled={loading || isBelowMinOrder}
                 >
                     {loading ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />

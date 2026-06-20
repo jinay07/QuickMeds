@@ -76,7 +76,7 @@ export default function AddAddress() {
         if (currentUser && !isEditMode) {
             const fetchUserProfile = async () => {
                 try {
-                    const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
+                    const userDoc = await getDoc(doc(db, 'customers', currentUser.uid));
                     if (userDoc.exists()) {
                         const data = userDoc.data();
                         let mobile = String(data.mobile || '');
@@ -163,10 +163,10 @@ export default function AddAddress() {
             };
 
             if (isEditMode && params.id) {
-                await setDoc(doc(db, 'users', currentUser.uid, 'addresses', params.id as string), addressData, { merge: true });
+                await setDoc(doc(db, 'customers', currentUser.uid, 'addresses', params.id as string), addressData, { merge: true });
             } else {
                 addressData.createdAt = serverTimestamp();
-                await addDoc(collection(db, 'users', currentUser.uid, 'addresses'), addressData);
+                await addDoc(collection(db, 'customers', currentUser.uid, 'addresses'), addressData);
             }
 
             router.back();
@@ -197,10 +197,8 @@ export default function AddAddress() {
                 fontWeight: '600',
                 color: Colors.light.primary
             },
-            headerLeft: () => <BackButton customStyle={{ marginLeft: 0, paddingHorizontal: 0 }} />,
-            headerLeftContainerStyle: {
-                paddingLeft: 15,
-            },
+            headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+            
         });
     }, [navigation, isEditMode]);
 

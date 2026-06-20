@@ -141,8 +141,8 @@ export default function NeedHelp() {
         fontWeight: "600",
         fontSize: 18
       },
-      headerLeft: () => <BackButton customStyle={styles.headerBackButton} />,
-      headerLeftContainerStyle: { paddingLeft: 15 }
+      headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+      
     });
   }, [navigation]);
 

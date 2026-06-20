@@ -50,7 +50,7 @@ export default function EditProfileScreen() {
     const fetchUserData = async () => {
       const db = getFirestore();
       const userId = currentUser?.uid || "1";
-      const docRef = doc(db, "users", userId);
+      const docRef = doc(db, "customers", userId);
       const docSnap = await getDoc(docRef);
 
       if (docSnap.exists()) {
@@ -88,10 +88,8 @@ export default function EditProfileScreen() {
         fontWeight: '600',
         color: Colors.light.primary
       },
-      headerLeft: () => <BackButton customStyle={styles.backButton} />,
-      headerLeftContainerStyle: {
-        paddingLeft: 15,
-      },
+      headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
+      
     });
   }, [navigation]);
 
@@ -160,7 +158,7 @@ export default function EditProfileScreen() {
 
     const db = getFirestore();
     const userId = currentUser?.uid || "1";
-    const docRef = doc(db, "users", userId);
+    const docRef = doc(db, "customers", userId);
     
     let finalMobile = mobile;
     if (!hasInitialMobile && mobile) {

@@ -15,7 +15,7 @@ const CartBadgeIcon = ({ colors, imgWidth, imgHeight, disablePress = false }) =>
 
     // Only set up listener if user is logged in
     if (currentUser) {
-      const cartCollection = collection(db, "users", currentUser.uid, "cart");
+      const cartCollection = collection(db, "customers", currentUser.uid, "cart");
 
       // Set up listener and store the unsubscribe function
       unsubscribe = onSnapshot(cartCollection, (querySnapshot) => {

@@ -30,13 +30,13 @@ export default function Home() {
       setitemList([]);
       setitemList2([]);
 
-      const q1 = query(collection(db, 'medicines', 'categories', 'Sports Nutrition'), limit(10));
+      const q1 = query(collection(db, 'medicines'), where('category', '==', 'Sports Nutrition'), limit(10));
       const snapshot = await getDocs(q1);
       snapshot.forEach((doc) => {
         setitemList(itemList => [...itemList, { id: doc.id, ...doc.data() }]);
       });
 
-      const q2 = query(collection(db, 'medicines', 'categories', 'Homeopathy Care'), limit(10));
+      const q2 = query(collection(db, 'medicines'), where('category', '==', 'Homeopathy Care'), limit(10));
       const snapshot2 = await getDocs(q2);
       snapshot2.forEach((doc) => {
         setitemList2(itemList2 => [...itemList2, { id: doc.id, ...doc.data() }]);

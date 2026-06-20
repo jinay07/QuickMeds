@@ -58,6 +58,14 @@ const ProductBlockOrdered = ({ product }) => {
       <View style={styles.details}>
         <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
         {product.company && <Text style={styles.companyName}>by {product.company}</Text>}
+        {product.packSize && (
+          <Text style={styles.packSizeText}>{product.packSize}</Text>
+        )}
+        {product.requiresPrescription && (
+          <View style={styles.rxBadge}>
+            <Text style={styles.rxBadgeText}>Prescription Required</Text>
+          </View>
+        )}
 
         <View style={styles.secondlastRow}>
           {/* Price Display */}
@@ -178,6 +186,27 @@ const styles = StyleSheet.create({
     color: 'red',
     fontFamily: 'sora_sbold',
     fontSize: 13
+  },
+  packSizeText: {
+    fontSize: 12,
+    color: '#888',
+    fontFamily: 'sora',
+    marginTop: 2
+  },
+  rxBadge: {
+    backgroundColor: '#ffebee',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: '#ffcdd2'
+  },
+  rxBadgeText: {
+    color: '#d32f2f',
+    fontSize: 10,
+    fontFamily: 'sora_sbold'
   }
 });
 

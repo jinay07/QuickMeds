@@ -88,19 +88,16 @@ export default function OrderDetails() {
                                 const medId = item.medicineId || item.id;
                                 if (!medId) return;
                                 
-                                // Search all categories for the medicine image
+                                // Search root medicines collection for the image
                                 const searchCategories = async () => {
-                                    for (const cat of categoriesList) {
-                                        const snap = await getDoc(doc(db, 'medicines', 'categories', cat, medId));
-                                        if (snap.exists() && snap.data().imageUrl) {
-                                            setOrder((prev: any) => {
-                                                if (!prev || !prev.items) return prev;
-                                                const newItems = [...prev.items];
-                                                newItems[index] = { ...newItems[index], imageUrl: snap.data().imageUrl };
-                                                return { ...prev, items: newItems };
-                                            });
-                                            break;
-                                        }
+                                    const snap = await getDoc(doc(db, 'medicines', medId));
+                                    if (snap.exists() && snap.data().imageUrl) {
+                                        setOrder((prev: any) => {
+                                            if (!prev || !prev.items) return prev;
+                                            const newItems = [...prev.items];
+                                            newItems[index] = { ...newItems[index], imageUrl: snap.data().imageUrl };
+                                            return { ...prev, items: newItems };
+                                        });
                                     }
                                 };
                                 searchCategories();

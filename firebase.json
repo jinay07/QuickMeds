@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "rules": "../QuickMedsArchitecture/firestore.rules",
+    "indexes": "../QuickMedsArchitecture/firestore.indexes.json"
   }
 }

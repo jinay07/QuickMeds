@@ -35,7 +35,7 @@ export default function ProfileMain() {
   useEffect(() => {
     const fetchUserData = async () => {
       if (currentUser) {
-        const docRef = doc(db, "users", currentUser.uid);
+        const docRef = doc(db, "customers", currentUser.uid);
         const docSnap = await getDoc(docRef);
 
         if (docSnap.exists()) {
@@ -47,7 +47,7 @@ export default function ProfileMain() {
         }
       } else {
         // Fallback for demo purposes
-        const docRef = doc(db, "users", "1");
+        const docRef = doc(db, "customers", "1");
         const docSnap = await getDoc(docRef);
 
         if (docSnap.exists()) {
@@ -101,9 +101,9 @@ export default function ProfileMain() {
                 // Function to clear subcollection
                 const clearSubcollection = async (subName) => {
                   try {
-                    const subRef = collection(db, "users", uid, subName);
+                    const subRef = collection(db, "customers", uid, subName);
                     const snapshot = await getDocs(subRef);
-                    const deletePromises = snapshot.docs.map(d => deleteDoc(doc(db, "users", uid, subName, d.id)));
+                    const deletePromises = snapshot.docs.map(d => deleteDoc(doc(db, "customers", uid, subName, d.id)));
                     await Promise.all(deletePromises);
                   } catch (e) {
                     console.error(`Failed to clear ${subName}:`, e);
@@ -117,7 +117,7 @@ export default function ProfileMain() {
                 await clearSubcollection("prescriptions");
 
                 // Anonymize user document instead of deleting it
-                const userRef = doc(db, "users", uid);
+                const userRef = doc(db, "customers", uid);
                 await updateDoc(userRef, {
                   isDeleted: true,
                   deletedAt: new Date().toISOString(),
@@ -204,8 +204,13 @@ export default function ProfileMain() {
         />
         <Option
           icon={<MaterialIcons name="headset-mic" size={normalize(26)} color="#2fd0a4" />}
-          text="Need Help"
+          text="Need Help (AI Chat)"
           onPress={() => router.navigate("/profile/SupportChatbot")}
+        />
+        <Option
+          icon={<MaterialCommunityIcons name="ticket-account" size={normalize(27)} color="#2fd0a4" />}
+          text="Support Tickets"
+          onPress={() => router.navigate("/profile/Complaints")}
         />
         <Option
           icon={<FontAwesome name="map-marker" size={normalize(29)} color="#2fd0a4" />}

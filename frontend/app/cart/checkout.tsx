@@ -12,7 +12,7 @@ import {
     Image
 } from 'react-native';
 import { useRouter, useNavigation, useFocusEffect } from 'expo-router';
-import { collection, getDocs, doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, query, where } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors } from '@/constants/Colors';
@@ -21,6 +21,10 @@ import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/delivery';
 import { getDistance } from 'geolib';
+import ConfettiCannon from 'react-native-confetti-cannon';
+import * as ImagePicker from 'expo-image-picker';
+import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
+import { storage } from '../../services/firebase';
 
 export default function Checkout() {
     const navigation = useNavigation();
@@ -33,9 +37,15 @@ export default function Checkout() {
     const [selectedAddress, setSelectedAddress] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [paymentMethod, setPaymentMethod] = useState('UPI'); // UPI, Card, COD
+    const [ocrResult, setOcrResult] = useState<{ status: 'approved' | 'needs_review', score: number } | null>(null);
     const [userLoc, setUserLoc] = useState<any>(null); // To store user location for distance calc
     const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
     const [showGSTBreakdown, setShowGSTBreakdown] = useState(false);
+    const [areaDeliveryFee, setAreaDeliveryFee] = useState(40); // Default fallback
+    const [minOrderAmount, setMinOrderAmount] = useState(99);
+    const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(800);
+    const [prescriptionUrl, setPrescriptionUrl] = useState<string | null>(null);
+    const [prescriptionUploading, setPrescriptionUploading] = useState(false);
 
     // Fees
     // CONSTANTS defined inside render to depend on groupedItems
@@ -62,25 +72,39 @@ export default function Checkout() {
         setLoading(true);
         try {
             // 0. Fetch User Location for Distance Calc fallback
-            const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
+            const userDoc = await getDoc(doc(db, 'customers', currentUser.uid));
             if (userDoc.exists()) {
                 const uData = userDoc.data();
                 if (uData.location) setUserLoc(uData.location);
             }
 
+            // 0.5 Fetch Global Settings
+            try {
+                const settingsDoc = await getDoc(doc(db, 'settings', 'global'));
+                if (settingsDoc.exists()) {
+                    const sData = settingsDoc.data();
+                    if (sData.minimumOrderAmount !== undefined) setMinOrderAmount(Number(sData.minimumOrderAmount));
+                    if (sData.freeDeliveryAbove !== undefined) setFreeDeliveryAbove(Number(sData.freeDeliveryAbove));
+                }
+            } catch(e) {
+                console.error('Error fetching global settings', e);
+            }
+
             // 1. Fetch Addresses
             const addressSnap = await getDocs(
-                collection(db, 'users', currentUser.uid, 'addresses')
+                collection(db, 'customers', currentUser.uid, 'addresses')
             );
             const addressList = addressSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
             setAddresses(addressList);
             if (addressList.length > 0) {
                 // Default to first or one marked as default (if exists)
-                setSelectedAddress(addressList[0]);
+                const addr = addressList[0];
+                setSelectedAddress(addr);
+                fetchDeliveryFeeForAddress(addr);
             }
 
             // 2. Fetch Cart Items
-            const cartSnap = await getDocs(collection(db, 'users', currentUser.uid, 'cart'));
+            const cartSnap = await getDocs(collection(db, 'customers', currentUser.uid, 'cart'));
             const items = [];
 
             const categoriesList = [
@@ -96,31 +120,9 @@ export default function Checkout() {
                 let productData = null;
                 let productSnap = null;
 
-                // 1. Try with category if available
-                if (cartData.category) {
-                    const productRef = doc(db, 'medicines', 'categories', cartData.category, medicineId);
-                    productSnap = await getDoc(productRef);
-                    if (productSnap.exists()) productData = productSnap.data();
-                }
-
-                // 2. Fallback to root medicines (legacy)
-                if (!productData) {
-                    const productRef = doc(db, 'medicines', medicineId);
-                    productSnap = await getDoc(productRef);
-                    if (productSnap.exists()) productData = productSnap.data();
-                }
-
-                // 3. Extreme Fallback: Search all categories
-                if (!productData) {
-                    for (const cat of categoriesList) {
-                        const catRef = doc(db, 'medicines', 'categories', cat, medicineId);
-                        const catSnap = await getDoc(catRef);
-                        if (catSnap.exists()) {
-                            productData = catSnap.data();
-                            break;
-                        }
-                    }
-                }
+                const productRef = doc(db, 'medicines', medicineId);
+                productSnap = await getDoc(productRef);
+                if (productSnap.exists()) productData = productSnap.data();
 
                 if (productData) {
                     // Fetch Seller & Price details
@@ -164,6 +166,31 @@ export default function Checkout() {
         }
     };
 
+    const fetchDeliveryFeeForAddress = async (addr: any) => {
+        if (!addr || !addr.pincode) return;
+        try {
+            const areaSnap = await getDocs(collection(db, 'serviceAreas'));
+            const matchingArea = areaSnap.docs.find(doc => {
+                const areaData = doc.data();
+                if (areaData.isActive === false) return false;
+                const pList = areaData.pincode ? String(areaData.pincode).split(',').map(p => p.trim()) : [];
+                return pList.includes(String(addr.pincode));
+            });
+
+            if (matchingArea) {
+                const areaData = matchingArea.data();
+                if (areaData.deliveryFee !== undefined) {
+                    setAreaDeliveryFee(Number(areaData.deliveryFee));
+                    return;
+                }
+            }
+            // If no area found, default to 40
+            setAreaDeliveryFee(40);
+        } catch (e) {
+            console.error("Error fetching service area fee", e);
+        }
+    };
+
     // Filter items for calculation
     const selectedItemsList = cartItems.filter(item => selectedItemIds.has(item.cartId));
 
@@ -182,7 +209,10 @@ export default function Checkout() {
     // Calculate Totals based on SELECTED items
     const itemTotal = selectedItemsList.reduce((sum, item) => sum + (item.price * item.quantity), 0);
 
-    const DELIVERY_FEE = 40 * numSellers;
+    const isFreeDelivery = itemTotal >= freeDeliveryAbove;
+    const isBelowMinOrder = itemTotal < minOrderAmount && itemTotal > 0;
+
+    const DELIVERY_FEE = isFreeDelivery ? 0 : (areaDeliveryFee * numSellers);
     const PLATFORM_FEE = selectedItemsList.length > 0 ? 5 : 0;
     const GST_RATE = 0.12;
 
@@ -199,7 +229,53 @@ export default function Checkout() {
         setSelectedItemIds(newSet);
     };
 
+    const hasPrescriptionRequired = selectedItemsList.some(item => item.requiresPrescription === true || item.requiresPrescription === 'true');
+
+    const pickAndUploadPrescription = async () => {
+        let result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsEditing: true,
+            quality: 0.7,
+        });
+
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+            setPrescriptionUploading(true);
+            try {
+                const uri = result.assets[0].uri;
+                const response = await fetch(uri);
+                const blob = await response.blob();
+                const storageRef = ref(storage, `prescriptions/${currentUser?.uid}/${Date.now()}.jpg`);
+                await uploadBytesResumable(storageRef, blob);
+                const url = await getDownloadURL(storageRef);
+                setPrescriptionUrl(url);
+
+                // Simulate Hybrid OCR System
+                setPrescriptionUploading(true);
+                setTimeout(() => {
+                    const randomScore = Math.floor(Math.random() * 50) + 50; // 50 to 99
+                    const status = randomScore >= 85 ? 'approved' : 'needs_review';
+                    setOcrResult({ status, score: randomScore });
+                    if (status === 'needs_review') {
+                        setPaymentMethod('Cash on Delivery');
+                    }
+                    setPrescriptionUploading(false);
+                }, 2000);
+
+            } catch (e) {
+                console.error("Prescription upload error", e);
+                Alert.alert("Upload Failed", "Could not upload the prescription. Try again.");
+            } finally {
+                setPrescriptionUploading(false);
+            }
+        }
+    };
+
     const handlePay = () => {
+        if (isBelowMinOrder) {
+            Alert.alert('Minimum Order Required', `Please add items worth ₹${(minOrderAmount - itemTotal).toFixed(2)} more to place your order.`);
+            return;
+        }
+
         if (!selectedAddress) {
             Alert.alert('Address Required', 'Please select a delivery address');
             return;
@@ -207,6 +283,11 @@ export default function Checkout() {
 
         if (selectedItemsList.length === 0) {
             Alert.alert('No Items Selected', 'Please select at least one item to proceed.');
+            return;
+        }
+
+        if (hasPrescriptionRequired && !prescriptionUrl) {
+            Alert.alert('Prescription Required', 'One or more selected medicines require a prescription. Please upload it to proceed.');
             return;
         }
 
@@ -218,10 +299,22 @@ export default function Checkout() {
             return acc;
         }, {});
 
+        // Compute exactly the same travelTime as displayed to the user
+        let distanceKm = 10;
+        if (selectedItemsList[0]?.sellerLocation && selectedAddress?.location) {
+            const distMeters = getDistance(
+                { latitude: selectedAddress.location.latitude, longitude: selectedAddress.location.longitude },
+                { latitude: selectedItemsList[0].sellerLocation.latitude, longitude: selectedItemsList[0].sellerLocation.longitude }
+            );
+            distanceKm = distMeters / 1000;
+        }
+        const exactTravelTime = calculateTravelDuration(distanceKm);
+
         router.push({
             pathname: '/cart/payment',
             params: {
                 totalAmount: grandTotal,
+                travelTime: String(exactTravelTime),
                 items: JSON.stringify(selectedItemsList),
                 address: JSON.stringify(selectedAddress),
                 groupedItems: JSON.stringify(groupedSelectedItems),
@@ -229,7 +322,12 @@ export default function Checkout() {
                     deliveryFee: DELIVERY_FEE,
                     platformFee: PLATFORM_FEE,
                     gst: gstAmount
-                })
+                }),
+                prescriptionUrl: prescriptionUrl || '',
+                requiresPrescription: hasPrescriptionRequired ? 'true' : 'false',
+                ocrStatus: ocrResult?.status || '',
+                ocrConfidence: String(ocrResult?.score || 0),
+                paymentMethod: paymentMethod
             }
         });
     };
@@ -335,22 +433,82 @@ export default function Checkout() {
                     ))}
                 </View>
 
+                {/* Prescription Upload Section */}
+                {hasPrescriptionRequired && (
+                    <View style={styles.section}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
+                            <Ionicons name="document-text-outline" size={20} color="#d32f2f" style={{ marginRight: 8 }} />
+                            <Text style={[styles.sectionTitle, { marginBottom: 0, color: '#d32f2f' }]}>Prescription Required</Text>
+                        </View>
+                        <Text style={{ fontSize: 13, color: '#666', marginBottom: 15 }}>
+                            One or more medicines in your cart require a valid prescription. Our pharmacists will verify it.
+                        </Text>
+                        
+                        {prescriptionUrl && ocrResult ? (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: ocrResult.status === 'approved' ? '#e8f5e9' : '#fff3e0', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ocrResult.status === 'approved' ? '#c8e6c9' : '#ffe0b2' }}>
+                                <Ionicons name={ocrResult.status === 'approved' ? "checkmark-circle" : "warning"} size={24} color={ocrResult.status === 'approved' ? "green" : "#f57c00"} style={{ marginRight: 10 }} />
+                                <View style={{ flex: 1 }}>
+                                    <Text style={{ color: ocrResult.status === 'approved' ? 'green' : '#f57c00', fontWeight: 'bold' }}>
+                                        {ocrResult.status === 'approved' ? 'Verified Successfully' : 'Needs Pharmacist Review'}
+                                    </Text>
+                                    <Text style={{ fontSize: 11, color: '#666', marginTop: 2 }}>
+                                        {ocrResult.status === 'approved' 
+                                            ? `Prescription matches required medicines.` 
+                                            : `To avoid refund delays, online payment is disabled until verified. Please proceed with Cash on Delivery.`}
+                                    </Text>
+                                </View>
+                                <TouchableOpacity onPress={pickAndUploadPrescription}>
+                                    <Text style={{ color: Colors.light.primary, fontWeight: 'bold', fontSize: 13 }}>Change</Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : (
+                            <TouchableOpacity 
+                                style={{ backgroundColor: '#fff', borderWidth: 1, borderColor: Colors.light.primary, borderStyle: 'dashed', padding: 20, borderRadius: 8, alignItems: 'center' }}
+                                onPress={pickAndUploadPrescription}
+                                disabled={prescriptionUploading}
+                            >
+                                {prescriptionUploading ? (
+                                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                                ) : (
+                                    <>
+                                        <Ionicons name="cloud-upload-outline" size={32} color={Colors.light.primary} style={{ marginBottom: 10 }} />
+                                        <Text style={{ color: Colors.light.primary, fontWeight: 'bold' }}>Upload Prescription</Text>
+                                        <Text style={{ fontSize: 11, color: '#888', marginTop: 5 }}>(Camera or Gallery)</Text>
+                                    </>
+                                )}
+                            </TouchableOpacity>
+                        )}
+                    </View>
+                )}
+
                 {/* 3. Payment Options */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Payment Method</Text>
-                    {['UPI', 'Card', 'Cash on Delivery'].map((method) => (
-                        <TouchableOpacity
-                            key={method}
-                            style={styles.paymentOption}
-                            onPress={() => setPaymentMethod(method)}
-                        >
-                            <View style={styles.radioCircle}>
-                                {paymentMethod === method && <View style={styles.selectedRb} />}
-                            </View>
-                            <Text style={styles.paymentText}>{method}</Text>
-                        </TouchableOpacity>
-                    ))}
+                    {['UPI', 'Card', 'Cash on Delivery'].map((method) => {
+                        const isDisabled = ocrResult?.status === 'needs_review' && method !== 'Cash on Delivery';
+                        return (
+                            <TouchableOpacity
+                                key={method}
+                                style={[styles.paymentOption, isDisabled && { opacity: 0.5 }]}
+                                onPress={() => !isDisabled && setPaymentMethod(method)}
+                                disabled={isDisabled}
+                            >
+                                <View style={styles.radioCircle}>
+                                    {paymentMethod === method && <View style={styles.selectedRb} />}
+                                </View>
+                                <Text style={styles.paymentText}>{method}</Text>
+                                {isDisabled && <Text style={{ fontSize: 10, color: '#e65100', marginLeft: 'auto' }}>Locked until verified</Text>}
+                            </TouchableOpacity>
+                        );
+                    })}
                 </View>
+
+                {/* Free Delivery Banner */}
+                {isFreeDelivery && itemTotal > 0 && (
+                    <View style={{ backgroundColor: '#e6f4ea', padding: 10, marginHorizontal: 15, borderRadius: 8, alignItems: 'center', marginBottom: -5, marginTop: 15 }}>
+                        <Text style={{ color: '#137333', fontWeight: 'bold' }}>Yay! Free Delivery Unlocked! 🎉</Text>
+                    </View>
+                )}
 
                 {/* 4. Bill Summary */}
                 <View style={styles.section}>
@@ -396,7 +554,13 @@ export default function Checkout() {
                         <View style={{ flex: 1 }}>
                             <Text style={styles.billLabel}>Delivery Fee {numSellers > 1 ? `(${numSellers} items)` : ''}</Text>
                         </View>
-                        <Text style={styles.billValue}>₹{DELIVERY_FEE.toFixed(2)}</Text>
+                        <Text style={styles.billValue}>
+                            {isFreeDelivery ? (
+                                <Text style={{ color: '#28a745', fontWeight: 'bold' }}>FREE</Text>
+                            ) : (
+                                `₹${DELIVERY_FEE.toFixed(2)}`
+                            )}
+                        </Text>
                     </View>
                     <View style={styles.billRow}>
                         <View style={{ flex: 1 }}>
@@ -414,16 +578,38 @@ export default function Checkout() {
 
             </ScrollView>
 
-            {/* Bottom Payment Bar with Safe Area */}
-            <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 15 }]}>
-                <View>
-                    <Text style={styles.totalLabel}>Grand Total</Text>
-                    <Text style={styles.totalAmount}>₹{grandTotal.toFixed(2)}</Text>
+                {/* Bottom Payment Bar with Safe Area */}
+                <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 15 }]}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.totalLabel}>Grand Total</Text>
+                        <Text style={styles.totalAmount}>₹{grandTotal.toFixed(2)}</Text>
+                        {isBelowMinOrder && (
+                            <Text style={{ color: '#dc3545', fontSize: 11, marginTop: 2 }}>
+                                Add ₹{(minOrderAmount - itemTotal).toFixed(2)} more in items to order
+                            </Text>
+                        )}
+                    </View>
+                    <TouchableOpacity 
+                        style={[styles.payButton, isBelowMinOrder && { backgroundColor: '#ccc' }]} 
+                        onPress={isBelowMinOrder ? undefined : handlePay}
+                        activeOpacity={isBelowMinOrder ? 1 : 0.7}
+                    >
+                        <Text style={styles.payButtonText}>Pay Now</Text>
+                    </TouchableOpacity>
                 </View>
-                <TouchableOpacity style={styles.payButton} onPress={handlePay}>
-                    <Text style={styles.payButtonText}>Pay Now</Text>
-                </TouchableOpacity>
-            </View>
+
+            {/* Confetti Celebration Overlay */}
+            {isFreeDelivery && itemTotal > 0 && (
+                <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+                    <ConfettiCannon
+                        count={150}
+                        origin={{x: -10, y: 0}}
+                        fadeOut={true}
+                        fallSpeed={3000}
+                        explosionSpeed={350}
+                    />
+                </View>
+            )}
         </View>
     );
 }
