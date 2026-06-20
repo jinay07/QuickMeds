@@ -31,9 +31,7 @@ try {
 export { auth };
 let db: Firestore;
 try {
-  db = initializeFirestore(app, {
-    experimentalForceLongPolling: true,
-  });
+  db = initializeFirestore(app, {});
 } catch (e) {
   // If already initialized (e.g., during Expo hot-reload)
   db = getFirestore(app);

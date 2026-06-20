@@ -23,8 +23,6 @@ import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/de
 import { getDistance } from 'geolib';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import * as ImagePicker from 'expo-image-picker';
-import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
-import { storage } from '../../services/firebase';
 
 export default function Checkout() {
     const navigation = useNavigation();
@@ -233,7 +231,7 @@ export default function Checkout() {
 
     const pickAndUploadPrescription = async () => {
         let result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            mediaTypes: ['images'],
             allowsEditing: true,
             quality: 0.7,
         });
@@ -242,29 +240,35 @@ export default function Checkout() {
             setPrescriptionUploading(true);
             try {
                 const uri = result.assets[0].uri;
-                const response = await fetch(uri);
-                const blob = await response.blob();
-                const storageRef = ref(storage, `prescriptions/${currentUser?.uid}/${Date.now()}.jpg`);
-                await uploadBytesResumable(storageRef, blob);
-                const url = await getDownloadURL(storageRef);
-                setPrescriptionUrl(url);
+                const filename = uri.split('/').pop() || 'prescription.jpg';
+
+                // Use FormData — same approach as the camera screen, works 100% in React Native
+                const formData = new FormData();
+                formData.append('image', { uri, name: filename, type: 'image/jpeg' } as any);
+                formData.append('userId', currentUser?.uid || 'unknown');
+
+                const response = await fetch('https://quickmeds-l0dz.onrender.com/upload-prescription', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                const data = await response.json();
+                if (!data.success) throw new Error(data.message || 'Upload failed');
+
+                setPrescriptionUrl(data.url);
 
                 // Simulate Hybrid OCR System
-                setPrescriptionUploading(true);
                 setTimeout(() => {
-                    const randomScore = Math.floor(Math.random() * 50) + 50; // 50 to 99
+                    const randomScore = Math.floor(Math.random() * 50) + 50;
                     const status = randomScore >= 85 ? 'approved' : 'needs_review';
                     setOcrResult({ status, score: randomScore });
-                    if (status === 'needs_review') {
-                        setPaymentMethod('Cash on Delivery');
-                    }
+                    if (status === 'needs_review') setPaymentMethod('Cash on Delivery');
                     setPrescriptionUploading(false);
                 }, 2000);
 
             } catch (e) {
-                console.error("Prescription upload error", e);
-                Alert.alert("Upload Failed", "Could not upload the prescription. Try again.");
-            } finally {
+                console.error('Prescription upload error', e);
+                Alert.alert('Upload Failed', 'Could not upload the prescription. Try again.');
                 setPrescriptionUploading(false);
             }
         }

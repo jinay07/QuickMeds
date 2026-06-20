@@ -1,6 +1,6 @@
 import os
 import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import credentials, firestore, storage
 from config import FIREBASE_KEY_PATH
 from datetime import datetime, date, timedelta
 
@@ -16,7 +16,9 @@ def _init_firebase():
         try:
             if not firebase_admin._apps:
                 cred = credentials.Certificate(FIREBASE_KEY_PATH)
-                firebase_admin.initialize_app(cred)
+                firebase_admin.initialize_app(cred, {
+                    'storageBucket': 'quickmeds57.firebasestorage.app'
+                })
             _db = firestore.client()
             _firebase_available = True
             print("Firebase connected successfully.")
@@ -26,6 +28,24 @@ def _init_firebase():
         print("No firebase_key.json found. Running in CSV-only mode.")
 
 _init_firebase()  # Called at module load — kept intentional for fast first-request response
+
+
+def upload_prescription_to_storage(image_bytes: bytes, file_path: str, content_type: str = 'image/jpeg') -> str | None:
+    """
+    Uploads prescription image bytes to Firebase Storage using Admin SDK.
+    Returns a long-lived signed download URL, or None on failure.
+    """
+    try:
+        bucket = storage.bucket()
+        blob = bucket.blob(file_path)
+        blob.upload_from_string(image_bytes, content_type=content_type)
+        from datetime import timedelta
+        url = blob.generate_signed_url(expiration=timedelta(days=365 * 10), method='GET', version='v4')
+        return url
+    except Exception as e:
+        print(f"[upload_prescription_to_storage] Error: {e}")
+        return None
+
 
 
 

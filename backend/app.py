@@ -17,7 +17,7 @@ from flask_cors import CORS
 from ocr_engine import get_ocr_engine
 from text_cleaner import clean_text
 from fuzzy_matcher import fuzzy_matcher
-from firebase_service import search_medicine_firebase, get_user_chat_context
+from firebase_service import search_medicine_firebase, get_user_chat_context, upload_prescription_to_storage
 from ai_service import ai_fallback_correction, get_chat_response
 
 app = Flask(__name__)
@@ -251,6 +251,38 @@ def scan_medicine():
             "message":        "Low confidence — showing closest matches",
             "suggestions":    suggestions,
         })
+
+
+@app.route('/upload-prescription', methods=['POST'])
+def upload_prescription():
+    """
+    POST /upload-prescription
+    Accepts: multipart/form-data with 'image' file and 'userId' field
+    Returns: { success: bool, url: string }
+    """
+    if 'image' not in request.files:
+        return jsonify({"success": False, "message": "No image uploaded"}), 400
+
+    file = request.files['image']
+    user_id = request.form.get('userId', 'unknown')
+
+    if file.filename == '':
+        return jsonify({"success": False, "message": "Empty filename"}), 400
+
+    try:
+        image_bytes = file.read()
+        content_type = file.content_type or 'image/jpeg'
+        import time
+        file_path = f"prescriptions/{user_id}/{int(time.time() * 1000)}.jpg"
+        url = upload_prescription_to_storage(image_bytes, file_path, content_type)
+        if url:
+            return jsonify({"success": True, "url": url})
+        else:
+            return jsonify({"success": False, "message": "Storage upload failed"}), 500
+    except Exception as e:
+        print(f"[Upload-Prescription] Error: {e}")
+        return jsonify({"success": False, "message": str(e)}), 500
+
 
 
 @app.route('/help-chat', methods=['POST'])
