@@ -17,7 +17,7 @@ def _init_firebase():
             if not firebase_admin._apps:
                 cred = credentials.Certificate(FIREBASE_KEY_PATH)
                 firebase_admin.initialize_app(cred, {
-                    'storageBucket': 'quickmeds57.firebasestorage.app'
+                    'storageBucket': 'quickmeds57.appspot.com'
                 })
             _db = firestore.client()
             _firebase_available = True
@@ -49,7 +49,7 @@ def upload_prescription_to_storage(image_bytes: bytes, file_path: str, content_t
         creds = sa.Credentials.from_service_account_file(FIREBASE_KEY_PATH, scopes=SCOPES)
         creds.refresh(GoogleAuthRequest())
 
-        bucket = 'quickmeds57.firebasestorage.app'
+        bucket = 'quickmeds57.appspot.com'
         encoded_name = quote(file_path, safe='')
         upload_url = f'https://firebasestorage.googleapis.com/v0/b/{bucket}/o?uploadType=media&name={encoded_name}'
 
