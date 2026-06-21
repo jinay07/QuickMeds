@@ -192,28 +192,28 @@ NO MARKDOWN. PURE JSON ONLY."""
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-3.5-flash:generateContent?key={{api_key}}"
+        f"gemini-3.5-flash:generateContent?key={api_key}"
     )
-    payload = {{
-        "contents": [{{
+    payload = {
+        "contents": [{
             "parts": [
-                {{
-                    "inline_data": {{
+                {
+                    "inline_data": {
                         "mime_type": mime_type,
                         "data": image_b64
-                    }}
-                }},
-                {{"text": prompt}}
+                    }
+                },
+                {"text": prompt}
             ]
-        }}],
-        "generationConfig": {{
+        }],
+        "generationConfig": {
             "temperature": 0,
             "maxOutputTokens": 1024
-        }}
-    }}
+        }
+    }
 
     for attempt in range(3):
-        resp = requests.post(url, json=payload, headers={{"Content-Type": "application/json"}}, timeout=30)
+        resp = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=30)
         if resp.status_code == 429:
             time.sleep((attempt + 1) * 3)
             continue
@@ -224,8 +224,8 @@ NO MARKDOWN. PURE JSON ONLY."""
     data = resp.json()
     raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-    if raw.startswith("`"):
-        parts = raw.split("`")
+    if raw.startswith("```"):
+        parts = raw.split("```")
         raw = parts[1] if len(parts) > 1 else raw
         if raw.startswith("json"):
             raw = raw[4:]
@@ -234,10 +234,10 @@ NO MARKDOWN. PURE JSON ONLY."""
     try:
         return json.loads(raw)
     except Exception as e:
-        print(f"[GeminiOCR] JSON Decode Error: {{e}}. Raw: {{raw}}")
-        return {{
+        print(f"[GeminiOCR] JSON Decode Error: {e}. Raw: {raw}")
+        return {
             "is_document": True,
             "reason": "Failed to parse AI response, sending to manual review",
             "match_score": 0,
             "ocr_text": raw
-        }}
+        }
