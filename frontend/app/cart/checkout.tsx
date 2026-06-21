@@ -285,8 +285,9 @@ export default function Checkout() {
                 setPrescriptionUploading(false);
 
             } catch (e: any) {
-                console.error('Prescription upload error', e);
-                Alert.alert('Invalid Document', e.message || 'Could not upload the prescription. Try again.');
+                // We use console.warn instead of console.error so it doesn't trigger the red error screen in Expo Dev Mode
+                console.warn('Prescription upload rejected/failed', e.message);
+                Alert.alert('Invalid Document', `Please upload a valid prescription image.\n\nReason: ${e.message || 'Could not process image'}`);
                 setPrescriptionUploading(false);
             }
         }
