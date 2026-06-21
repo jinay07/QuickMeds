@@ -271,14 +271,27 @@ def upload_prescription():
 
     try:
         image_bytes = file.read()
-        content_type = file.content_type or 'image/jpeg'
         import time
-        file_path = f"prescriptions/{user_id}/{int(time.time() * 1000)}.jpg"
-        url = upload_prescription_to_storage(image_bytes, file_path, content_type)
-        if url:
-            return jsonify({"success": True, "url": url})
-        else:
-            return jsonify({"success": False, "message": "Storage upload failed"}), 500
+        import os
+        from werkzeug.utils import secure_filename
+        
+        # Bypass Firebase Storage completely to avoid the billing/initialization issue.
+        # Store the prescription in the backend's static folder and serve it directly.
+        static_dir = os.path.join(app.root_path, 'static', 'prescriptions')
+        os.makedirs(static_dir, exist_ok=True)
+        
+        filename = f"{secure_filename(user_id)}_{int(time.time() * 1000)}.jpg"
+        file_path = os.path.join(static_dir, filename)
+        
+        with open(file_path, 'wb') as f:
+            f.write(image_bytes)
+            
+        # Ensure url does not have double slashes if host_url ends with slash
+        base_url = request.host_url.rstrip('/')
+        url = f"{base_url}/static/prescriptions/{filename}"
+        
+        return jsonify({"success": True, "url": url})
+        
     except Exception as e:
         print(f"[Upload-Prescription] Error: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
