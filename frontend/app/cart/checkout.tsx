@@ -36,7 +36,7 @@ export default function Checkout() {
     const [selectedAddress, setSelectedAddress] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [paymentMethod, setPaymentMethod] = useState('UPI'); // UPI, Card, COD
-    const [ocrResult, setOcrResult] = useState<{ status: 'approved' | 'needs_review', score: number, text?: string } | null>(null);
+    const [ocrResult, setOcrResult] = useState<{ status: 'approved' | 'needs_review', score: number, text?: string, medicines_found?: string[], doctor_name?: string, date?: string } | null>(null);
     const [userLoc, setUserLoc] = useState<any>(null); // To store user location for distance calc
     const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
     const [showGSTBreakdown, setShowGSTBreakdown] = useState(false);
