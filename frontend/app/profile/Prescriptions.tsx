@@ -1,4 +1,4 @@
-import { SafeAreaView } from 'react-native-safe-area-context';
+// import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useState, useEffect } from "react";
 import {
     StyleSheet,
@@ -86,7 +86,7 @@ export default function Prescriptions() {
               <TouchableOpacity style={styles.imageContainer} onPress={() => setSelectedImage(item.imageUrl)}>
                   {/* Make sure the image takes full space of its container to load correctly */}
                   {item.imageUrl ? (
-                      <Image source={{ uri: item.imageUrl }} style={styles.image} resizeMode="cover" />
+                      <Image source={{ uri: encodeURI(item.imageUrl.replace('http://quickmeds', 'https://quickmeds')) }} style={styles.image} resizeMode="cover" />
                   ) : (
                       <View style={[styles.image, styles.imagePlaceholder]}>
                           <Ionicons name="document-text-outline" size={32} color="#aaa" />
@@ -121,7 +121,7 @@ export default function Prescriptions() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
         {loading ? (
             <View style={styles.center}>
                 <ActivityIndicator size="large" color="#1D9C93" />
@@ -148,11 +148,11 @@ export default function Prescriptions() {
                     <Ionicons name="close-circle" size={40} color="#ffffff" />
                 </TouchableOpacity>
                 {selectedImage && (
-                    <Image source={{ uri: selectedImage }} style={styles.fullImage} resizeMode="contain" />
+                    <Image source={{ uri: encodeURI(selectedImage.replace('http://quickmeds', 'https://quickmeds')) }} style={styles.fullImage} resizeMode="contain" />
                 )}
             </View>
         </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

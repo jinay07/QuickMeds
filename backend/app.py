@@ -303,6 +303,10 @@ def upload_prescription():
         base_url = request.host_url.rstrip('/')
         url = f"{base_url}/static/prescriptions/{filename}"
         
+        # Render load balancers might forward HTTP, so force HTTPS for the app
+        if 'onrender.com' in url and url.startswith('http://'):
+            url = url.replace('http://', 'https://')
+        
         return jsonify({
             "success": True, 
             "url": url,
