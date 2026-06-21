@@ -313,7 +313,10 @@ def upload_prescription():
             "ocrResult": {
                 "score": gemini_result.get("match_score", 0),
                 "status": "approved" if gemini_result.get("match_score", 0) >= 85 else "needs_review",
-                "text": gemini_result.get("ocr_text", "")
+                "text": gemini_result.get("ocr_text", ""),
+                "medicines_found": gemini_result.get("medicines_found", []),
+                "doctor_name": gemini_result.get("doctor_name", ""),
+                "date": gemini_result.get("date", "")
             }
         })
         

@@ -406,6 +406,10 @@ export default function Checkout() {
                 ocrStatus: ocrResult?.status || '',
                 ocrConfidence: String(ocrResult?.score || 0),
                 ocrText: ocrResult?.text || '',
+                ocrMedicinesFound: JSON.stringify(ocrResult?.medicines_found || []),
+                ocrDoctorName: ocrResult?.doctor_name || '',
+                ocrDate: ocrResult?.date || '',
+                cartMedicines: JSON.stringify(selectedItemsList.map((item: any) => item.name)),
                 paymentMethod: paymentMethod
             }
         });

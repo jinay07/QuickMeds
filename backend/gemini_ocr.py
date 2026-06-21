@@ -246,12 +246,19 @@ NO MARKDOWN. PURE JSON ONLY."""
         }
     raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-    if raw.startswith("```"):
-        parts = raw.split("```")
-        raw = parts[1] if len(parts) > 1 else raw
-        if raw.startswith("json"):
-            raw = raw[4:]
-    raw = raw.strip()
+    import re
+    # Extract just the JSON object from the raw output
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        raw = match.group(0)
+    else:
+        # fallback if regex fails
+        if raw.startswith("```"):
+            parts = raw.split("```")
+            raw = parts[1] if len(parts) > 1 else raw
+            if raw.startswith("json"):
+                raw = raw[4:]
+        raw = raw.strip()
 
     try:
         return json.loads(raw)

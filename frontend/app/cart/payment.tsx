@@ -126,12 +126,16 @@ export default function PaymentProcessing() {
                 if (isPrescriptionRequired && prescriptionUrl) {
                     const rxRef = doc(collection(db, 'prescriptions'));
                     batch.set(rxRef, {
-                        userId: currentUser.uid,
                         orderId: newOrderRef.id,
+                        userId: currentUser.uid,
                         imageUrl: prescriptionUrl,
                         status: ocrStatus === 'approved' ? 'Approved' : 'Pending Review',
                         ocrConfidence: Number(ocrConfidence || 0),
                         ocrText: ocrText as string || '',
+                        ocrMedicinesFound: params.ocrMedicinesFound ? JSON.parse(params.ocrMedicinesFound as string) : [],
+                        ocrDoctorName: params.ocrDoctorName as string || '',
+                        ocrDate: params.ocrDate as string || '',
+                        cartMedicines: params.cartMedicines ? JSON.parse(params.cartMedicines as string) : [],
                         createdAt: new Date(),
                         medicines: sellerItems.map((i: any) => i.name)
                     });
