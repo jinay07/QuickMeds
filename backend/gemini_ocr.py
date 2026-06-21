@@ -212,16 +212,38 @@ NO MARKDOWN. PURE JSON ONLY."""
         }
     }
 
-    for attempt in range(3):
-        resp = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=30)
-        if resp.status_code == 429:
-            time.sleep((attempt + 1) * 3)
-            continue
-        break
+    try:
+        for attempt in range(3):
+            try:
+                resp = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=60)
+                if resp.status_code == 429:
+                    time.sleep((attempt + 1) * 3)
+                    continue
+                break
+            except requests.exceptions.ReadTimeout:
+                if attempt == 2:
+                    raise
+                print(f"[GeminiOCR] Read timeout on attempt {attempt+1}, retrying...")
+                time.sleep(2)
         
-    resp.raise_for_status()
-
-    data = resp.json()
+        resp.raise_for_status()
+        data = resp.json()
+    except requests.exceptions.ReadTimeout:
+        print("[GeminiOCR] Gemini API timed out completely.")
+        return {
+            "is_document": True,
+            "reason": "AI verification timed out, sending to manual review",
+            "match_score": 0,
+            "ocr_text": "API Timeout"
+        }
+    except Exception as e:
+        print(f"[GeminiOCR] API Error: {e}")
+        return {
+            "is_document": True,
+            "reason": "AI verification error, sending to manual review",
+            "match_score": 0,
+            "ocr_text": "API Error"
+        }
     raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
     if raw.startswith("```"):
