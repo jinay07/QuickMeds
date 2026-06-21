@@ -547,7 +547,13 @@ export default function Checkout() {
                                 disabled={prescriptionUploading}
                             >
                                 {prescriptionUploading ? (
-                                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                                    <>
+                                        <ActivityIndicator size="small" color={Colors.light.primary} style={{ marginBottom: 10 }} />
+                                        <Text style={{ color: Colors.light.primary, fontWeight: 'bold' }}>Scanning Prescription...</Text>
+                                        <Text style={{ fontSize: 11, color: '#888', marginTop: 5, textAlign: 'center', paddingHorizontal: 10 }}>
+                                            Please stay on this page until the scan is complete, or you will need to scan it again.
+                                        </Text>
+                                    </>
                                 ) : (
                                     <>
                                         <Ionicons name="cloud-upload-outline" size={32} color={Colors.light.primary} style={{ marginBottom: 10 }} />
