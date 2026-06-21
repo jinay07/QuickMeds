@@ -372,7 +372,7 @@ export default function Checkout() {
         if (!items || items.length === 0) return 'Calculating...';
 
         const sellerLoc = items[0].sellerLocation;
-        const userLocation = userLoc;
+        const userLocation = selectedAddress?.location || userLoc;
 
         let distanceKm = 10; // Default fallback distance 10km as per requirement
         if (sellerLoc && userLocation) {

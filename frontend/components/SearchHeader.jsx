@@ -101,7 +101,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
     const elapsed = now - createdAt;
 
     let displayStatus = data.status;
-    if (data.status !== 'Delivered') {
+    if (data.status !== 'Delivered' && data.status !== 'Cancelled') {
         if (elapsed >= totalDuration) displayStatus = 'Delivered';
         else if (elapsed >= totalDuration * 0.60) displayStatus = 'Out for Delivery';
         else if (elapsed >= totalDuration * 0.35) displayStatus = 'Dispatched';

@@ -98,7 +98,7 @@ export default function Orders() {
 
                 // Calculate status for display
                 const computedStatus = getStatusForTime(createdAt, estimatedDelivery, d.id);
-                const displayStatus = (data.status === 'Delivered') ? 'Delivered' : computedStatus;
+                const displayStatus = (data.status === 'Delivered' || data.status === 'Cancelled') ? data.status : computedStatus;
 
                 // Fetch dynamic pharmacy name for legacy orders
                 if (data.pharmacyId && (!data.pharmacyName || data.pharmacyName.includes('QuickMeds'))) {
