@@ -362,9 +362,10 @@ def help_chat():
 
 
 if __name__ == "__main__":
-    print("Starting Medicine OCR API...")
+    port = int(os.environ.get("PORT", 5000))
+    print(f"Starting Medicine OCR API on port {port}...")
     app.run(
         host="0.0.0.0",
-        port=5000,
+        port=port,
         debug=False
     )

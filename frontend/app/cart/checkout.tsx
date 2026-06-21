@@ -305,13 +305,20 @@ export default function Checkout() {
 
                 setPrescriptionUrl(data.url);
 
-                // Use the real Gemini Vision OCR result from the backend
-                let finalOcrResult = { status: 'needs_review', score: 0, text: '' };
+                // Use the real Gemini Vision OCR result from the backend — save ALL fields
+                let finalOcrResult: { status: 'approved' | 'needs_review', score: number, text?: string, medicines_found?: string[], doctor_name?: string, date?: string } = { status: 'needs_review', score: 0, text: '' };
                 if (data.ocrResult) {
-                    finalOcrResult = { status: data.ocrResult.status, score: data.ocrResult.score, text: data.ocrResult.text };
+                    finalOcrResult = {
+                        status: data.ocrResult.status,
+                        score: data.ocrResult.score,
+                        text: data.ocrResult.text,
+                        medicines_found: data.ocrResult.medicines_found || [],
+                        doctor_name: data.ocrResult.doctor_name || '',
+                        date: data.ocrResult.date || ''
+                    };
                 }
                 
-                setOcrResult(finalOcrResult as any);
+                setOcrResult(finalOcrResult);
                 if (finalOcrResult.status === 'needs_review') {
                     setPaymentMethod('Cash on Delivery');
                 }
@@ -385,6 +392,8 @@ export default function Checkout() {
             distanceKm = distMeters / 1000;
         }
         const exactTravelTime = calculateTravelDuration(distanceKm);
+        // Lock the delivery window at checkout time so payment.tsx uses the exact same times
+        const lockedDeliveryWindow = calculateDeliveryWindow(exactTravelTime);
         // Clear the cached prescription now that we are placing the order
         AsyncStorage.removeItem('checkout_rx_cache').catch(() => {});
 
@@ -393,6 +402,10 @@ export default function Checkout() {
             params: {
                 totalAmount: grandTotal,
                 travelTime: String(exactTravelTime),
+                // Pass the locked window so payment.tsx doesn't recalculate with a later timestamp
+                lockedDeliveryWindowFormatted: lockedDeliveryWindow.formatted,
+                lockedDeliveryWindowMin: lockedDeliveryWindow.minTime.toISOString(),
+                lockedDeliveryWindowMax: lockedDeliveryWindow.maxTime.toISOString(),
                 items: JSON.stringify(selectedItemsList),
                 address: JSON.stringify(selectedAddress),
                 groupedItems: JSON.stringify(groupedSelectedItems),
@@ -540,7 +553,13 @@ export default function Checkout() {
                                             : `To avoid refund delays, online payment is disabled until verified. Please proceed with Cash on Delivery.`}
                                     </Text>
                                 </View>
-                                <TouchableOpacity onPress={pickAndUploadPrescription}>
+                                <TouchableOpacity onPress={() => {
+                                    // Clear the old result first so the upload box appears with scanning animation
+                                    setPrescriptionUrl(null);
+                                    setOcrResult(null);
+                                    // Small delay so state updates before the picker opens
+                                    setTimeout(() => pickAndUploadPrescription(), 100);
+                                }}>
                                     <Text style={{ color: Colors.light.primary, fontWeight: 'bold', fontSize: 13 }}>Change</Text>
                                 </TouchableOpacity>
                             </View>

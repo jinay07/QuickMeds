@@ -71,8 +71,18 @@ export default function PaymentProcessing() {
                 const quickMedsRevenue = sellerPlatformFee + commissionAmount;
                 // ----------------------------------------
 
-                // Use exact travel time passed from checkout to guarantee identical ETA
-                const deliveryWindow = calculateDeliveryWindow(parsedTravelTime);
+                // Use the locked delivery window from checkout to guarantee identical ETA
+                // If not provided (old clients), recalculate as fallback
+                let deliveryWindow;
+                if (params.lockedDeliveryWindowFormatted && params.lockedDeliveryWindowMin && params.lockedDeliveryWindowMax) {
+                    deliveryWindow = {
+                        minTime: new Date(params.lockedDeliveryWindowMin as string),
+                        maxTime: new Date(params.lockedDeliveryWindowMax as string),
+                        formatted: params.lockedDeliveryWindowFormatted as string
+                    };
+                } else {
+                    deliveryWindow = calculateDeliveryWindow(parsedTravelTime);
+                }
 
                 const newOrderRef = doc(ordersRef); // Auto ID
                 const orderData = {

@@ -212,7 +212,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                     <>
                       <Text style={{ fontSize: 9, fontWeight: '800', color: processedOrders[0].displayStatus === 'Cancelled' ? '#b91c1c' : '#047857', marginBottom: 1 }} numberOfLines={1}>
                         {processedOrders[0].displayStatus === 'Delivered' ? 'DELIVERED SUCCESSFULLY 🎉' :
-                         processedOrders[0].displayStatus === 'Cancelled' ? 'ORDER CANCELLED ❌' :
+                         processedOrders[0].displayStatus === 'Cancelled' ? 'ORDER CANCELLED' :
                         processedOrders[0].displayStatus === 'Order Placed' ? 'WE GOT YOUR REQUEST' :
                         processedOrders[0].displayStatus === 'Confirmed by Store' ? 'PREPARING WITH CARE' :
                         processedOrders[0].displayStatus === 'Packed' ? 'PACKED WITH LOVE 💚' :
