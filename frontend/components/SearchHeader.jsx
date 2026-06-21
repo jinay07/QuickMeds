@@ -45,11 +45,29 @@ const SearchHeader = ({ showBackButton = false, title }) => {
   const [trackingModalVisible, setTrackingModalVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
   const slideAnim = useState(new Animated.Value(300))[0];
+  const pulseAnim = useState(new Animated.Value(1))[0];
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, []);
+
+  // Pulse the badge when there's an active order to hint it's tappable
+  useEffect(() => {
+    if (processedOrders && processedOrders.length > 0) {
+      const pulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, { toValue: 1.04, duration: 600, useNativeDriver: true }),
+          Animated.timing(pulseAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
+          Animated.delay(2000),
+        ])
+      );
+      pulse.start();
+      return () => pulse.stop();
+    } else {
+      pulseAnim.setValue(1);
+    }
+  }, [processedOrders?.length]);
 
   useEffect(() => {
     if (trackingModalVisible) {
@@ -172,32 +190,30 @@ const SearchHeader = ({ showBackButton = false, title }) => {
             </TouchableOpacity>
 
             {/* Quick Delivery ETA Badge */}
-            <TouchableOpacity 
-                activeOpacity={0.7}
-                onPress={() => {
-                    if (processedOrders.length > 0) {
-                        setTrackingModalVisible(true);
-                    }
-                }}
-                style={{ 
-                    flexShrink: 1,
-                    maxWidth: '60%',
-                    flexDirection: 'row', 
-                    alignItems: 'center', 
-                    backgroundColor: processedOrders.length > 0 ? '#ecfdf5' : '#fffbeb', 
-                    paddingHorizontal: 6, 
-                    paddingVertical: 6, 
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: processedOrders.length > 0 ? '#6ee7b7' : '#fde68a',
-                    shadowColor: processedOrders.length > 0 ? '#059669' : '#d97706',
-                    shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.1,
-                    shadowRadius: 2,
-                    elevation: 2,
-                    marginLeft: 8
-                }}
-            >
+            <Animated.View style={{ transform: [{ scale: pulseAnim }], flexShrink: 1, maxWidth: '60%', marginLeft: 8 }}>
+             <TouchableOpacity 
+                 activeOpacity={0.7}
+                 onPress={() => {
+                     if (processedOrders.length > 0) {
+                         setTrackingModalVisible(true);
+                     }
+                 }}
+                 style={{ 
+                     flexDirection: 'row', 
+                     alignItems: 'center', 
+                     backgroundColor: processedOrders.length > 0 ? '#ecfdf5' : '#fffbeb', 
+                     paddingHorizontal: 6, 
+                     paddingVertical: 6, 
+                     borderRadius: 8,
+                     borderWidth: 1,
+                     borderColor: processedOrders.length > 0 ? '#6ee7b7' : '#fde68a',
+                     shadowColor: processedOrders.length > 0 ? '#059669' : '#d97706',
+                     shadowOffset: { width: 0, height: 2 },
+                     shadowOpacity: 0.1,
+                     shadowRadius: 2,
+                     elevation: 2,
+                 }}
+             >
                <View style={{ 
                  backgroundColor: processedOrders.length > 0 ? '#d1fae5' : '#fef3c7', 
                  padding: 4, 
@@ -243,7 +259,8 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                    </>
                  )}
                </View>
-            </TouchableOpacity>
+             </TouchableOpacity>
+            </Animated.View>
           </View>
         )}
       </View>
@@ -272,9 +289,6 @@ const SearchHeader = ({ showBackButton = false, title }) => {
         <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setTrackingModalVisible(false)}>
           <Animated.View style={{ backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12, paddingBottom: 32, paddingHorizontal: 20, maxHeight: '85%', transform: [{ translateY: slideAnim }] }}>
             <TouchableOpacity activeOpacity={1}>
-              {/* Drag handle */}
-              <View style={{ width: 36, height: 4, backgroundColor: '#e0e0e0', borderRadius: 2, alignSelf: 'center', marginBottom: 18 }} />
-
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <View>
                   <Text style={{ fontSize: 17, fontWeight: '700', color: '#111' }}>Live Tracking</Text>
