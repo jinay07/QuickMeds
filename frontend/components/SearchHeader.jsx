@@ -104,13 +104,17 @@ const SearchHeader = ({ showBackButton = false, title }) => {
     }
 
     let displayEta = '';
-    if (data.deliveryWindow && data.deliveryWindow.formatted) {
-        displayEta = data.deliveryWindow.formatted;
+    // Compute minutes remaining from now until estimatedDelivery (maxTime)
+    const remainingMs = Math.max(0, estimatedDelivery - now);
+    const remainingMins = Math.ceil(remainingMs / 60000);
+    if (displayStatus === 'Delivered') {
+        displayEta = 'Delivered!';
+    } else if (remainingMins <= 0) {
+        displayEta = 'Arriving now';
+    } else if (remainingMins === 1) {
+        displayEta = '1 min away';
     } else {
-        let remainingMs = Math.max(0, estimatedDelivery - now);
-        if (displayStatus === 'Delivered') remainingMs = 0;
-        const remainingMins = Math.ceil(remainingMs / 60000);
-        displayEta = `${remainingMins} Mins`;
+        displayEta = `${remainingMins} mins away`;
     }
 
     return {
@@ -225,7 +229,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                             ? 'Reached On Time!'
                             : processedOrders[0].displayStatus === 'Cancelled'
                             ? 'Refund initiated if paid'
-                            : `ETA: ${processedOrders[0].displayEta} • ${processedOrders[0].displayStatus}`}
+                            : processedOrders[0].displayEta}
                       </Text>
                     </>
                   ) : (
@@ -234,7 +238,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: '#059669' }} numberOfLines={1}>
                        {processedOrders.every(o => o.displayStatus === 'Delivered') 
                            ? 'All Orders Delivered!' 
-                           : `ETA: ${processedOrders.filter(o => o.displayStatus !== 'Delivered')[0]?.displayEta || ''} • ${processedOrders.length} Orders`}
+                           : `${processedOrders.filter(o => o.displayStatus !== 'Delivered')[0]?.displayEta || ''} • ${processedOrders.length} Orders`}
                      </Text>
                    </>
                  )}
