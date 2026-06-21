@@ -269,35 +269,88 @@ const SearchHeader = ({ showBackButton = false, title }) => {
 
       {/* Live Tracking Modal */}
       <Modal visible={trackingModalVisible} animationType="fade" transparent={true} onRequestClose={() => setTrackingModalVisible(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setTrackingModalVisible(false)}>
-          <Animated.View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, minHeight: 300, maxHeight: '80%', transform: [{ translateY: slideAnim }] }}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setTrackingModalVisible(false)}>
+          <Animated.View style={{ backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12, paddingBottom: 32, paddingHorizontal: 20, maxHeight: '85%', transform: [{ translateY: slideAnim }] }}>
             <TouchableOpacity activeOpacity={1}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#333' }}>Live Order Tracking</Text>
-                <TouchableOpacity onPress={() => setTrackingModalVisible(false)}>
-                  <Ionicons name="close" size={24} color="#666" />
+              {/* Drag handle */}
+              <View style={{ width: 36, height: 4, backgroundColor: '#e0e0e0', borderRadius: 2, alignSelf: 'center', marginBottom: 18 }} />
+
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <View>
+                  <Text style={{ fontSize: 17, fontWeight: '700', color: '#111' }}>Live Tracking</Text>
+                  <Text style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{processedOrders.length} active {processedOrders.length === 1 ? 'order' : 'orders'}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setTrackingModalVisible(false)} style={{ padding: 6, backgroundColor: '#f3f4f6', borderRadius: 20 }}>
+                  <Ionicons name="close" size={18} color="#555" />
                 </TouchableOpacity>
               </View>
+
               <ScrollView showsVerticalScrollIndicator={false}>
-                {processedOrders.map(order => (
-                  <View key={order.id} style={{ backgroundColor: '#f9f9f9', padding: 15, borderRadius: 12, marginBottom: 15, borderWidth: 1, borderColor: '#eee' }}>
-                    <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1c1c1c', marginBottom: 5 }}>
-                      {order.pharmacyName || 'QuickMeds Order'}
-                    </Text>
-                    <Text style={{ fontSize: 13, color: '#666', marginBottom: 10 }}>Order #{order.id.slice(0,8)}</Text>
-                    
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#e6f4ea', padding: 10, borderRadius: 8 }}>
-                      <View>
-                        <Text style={{ fontSize: 12, color: '#137333', fontWeight: 'bold' }}>STATUS</Text>
-                        <Text style={{ fontSize: 14, color: '#0d652d', fontWeight: '900' }}>{order.displayStatus}</Text>
+                {processedOrders.map(order => {
+                  const STATUSES = ['Order Placed', 'Confirmed by Store', 'Packed', 'Dispatched', 'Out for Delivery', 'Delivered'];
+                  const activeIdx = STATUSES.indexOf(order.displayStatus);
+                  const isCancelled = order.displayStatus === 'Cancelled';
+                  const accentColor = isCancelled ? '#dc2626' : '#059669';
+                  const accentBg = isCancelled ? '#fef2f2' : '#f0fdf4';
+
+                  return (
+                    <View key={order.id} style={{ backgroundColor: '#fafafa', borderRadius: 16, marginBottom: 16, borderWidth: 1, borderColor: '#f0f0f0', overflow: 'hidden' }}>
+                      {/* Card Header */}
+                      <View style={{ padding: 14, paddingBottom: 10 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#111', marginBottom: 2 }} numberOfLines={1}>
+                              {order.pharmacyName || 'QuickMeds Pharmacy'}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: '#9ca3af' }}>Order #{order.id.slice(0, 8).toUpperCase()}</Text>
+                          </View>
+                          {/* Countdown pill */}
+                          <View style={{ backgroundColor: accentBg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20, marginLeft: 8 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: accentColor }}>{order.displayEta}</Text>
+                          </View>
+                        </View>
                       </View>
-                      <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={{ fontSize: 12, color: '#137333', fontWeight: 'bold' }}>ETA</Text>
-                        <Text style={{ fontSize: 14, color: '#0d652d', fontWeight: '900' }}>{order.displayEta} Mins</Text>
+
+                      {/* Divider */}
+                      <View style={{ height: 1, backgroundColor: '#f0f0f0' }} />
+
+                      {/* Status section */}
+                      <View style={{ padding: 14 }}>
+                        {isCancelled ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <Ionicons name="close-circle" size={18} color="#dc2626" />
+                            <Text style={{ fontSize: 13, fontWeight: '500', color: '#dc2626' }}>Order Cancelled</Text>
+                          </View>
+                        ) : (
+                          <>
+                            {/* Mini stepper */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                              {STATUSES.slice(0, -1).map((s, i) => {
+                                const done = activeIdx > i;
+                                const active = activeIdx === i;
+                                return (
+                                  <React.Fragment key={s}>
+                                    <View style={{
+                                      width: active ? 10 : 8, height: active ? 10 : 8,
+                                      borderRadius: 5,
+                                      backgroundColor: done || active ? '#059669' : '#d1d5db',
+                                      borderWidth: active ? 2 : 0,
+                                      borderColor: active ? '#bbf7d0' : 'transparent'
+                                    }} />
+                                    {i < STATUSES.length - 2 && (
+                                      <View style={{ flex: 1, height: 2, backgroundColor: done ? '#059669' : '#d1d5db', marginHorizontal: 3 }} />
+                                    )}
+                                  </React.Fragment>
+                                );
+                              })}
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '500', color: '#059669' }}>{order.displayStatus}</Text>
+                          </>
+                        )}
                       </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
               </ScrollView>
             </TouchableOpacity>
           </Animated.View>

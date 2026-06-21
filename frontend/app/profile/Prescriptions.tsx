@@ -66,25 +66,37 @@ export default function Prescriptions() {
   const renderItem = ({ item }: { item: any }) => {
       const date = item.createdAt?.toDate ? item.createdAt.toDate() : new Date();
       const dateString = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      
-      let statusColor = '#059669'; 
+
+      const reviewedDate = item.reviewedAt?.toDate
+          ? item.reviewedAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+          : null;
+
+      let statusColor = '#059669';
       let statusBg = '#ecfdf5';
       let icon = 'check-circle';
-      
-      if (item.status === 'Pending Review') {
+      let displayStatus = item.status || 'Pending Review';
+
+      if (item.status === 'Pending Review' || !item.status) {
           statusColor = '#d97706';
           statusBg = '#fffbeb';
           icon = 'clock-outline';
+          displayStatus = 'Pending Review';
       } else if (item.status === 'Rejected' || item.status === 'Cancelled') {
           statusColor = '#dc2626';
           statusBg = '#fef2f2';
           icon = 'close-circle';
       }
+      // Any legacy "Reupload Requested" records show as amber warning
+      else if (item.status === 'Reupload Requested') {
+          statusColor = '#d97706';
+          statusBg = '#fffbeb';
+          icon = 'alert-circle-outline';
+          displayStatus = 'Reupload Requested';
+      }
 
       return (
           <View style={styles.card}>
               <TouchableOpacity style={styles.imageContainer} onPress={() => setSelectedImage(item.imageUrl)}>
-                  {/* Make sure the image takes full space of its container to load correctly */}
                   {item.imageUrl ? (
                       <Image source={{ uri: encodeURI(item.imageUrl.replace('http://quickmeds', 'https://quickmeds')) }} style={styles.image} resizeMode="cover" />
                   ) : (
@@ -96,17 +108,21 @@ export default function Prescriptions() {
                       <Ionicons name="expand" size={16} color="#fff" />
                   </View>
               </TouchableOpacity>
-              
+
               <View style={styles.info}>
                   <View style={styles.headerRow}>
-                      <Text style={styles.orderId}>Order #{item.orderId?.slice(0,8) || 'N/A'}</Text>
+                      <Text style={styles.orderId}>Order #{item.orderId?.slice(0, 8) || 'N/A'}</Text>
                       <View style={[styles.badge, { backgroundColor: statusBg }]}>
                           <MaterialCommunityIcons name={icon as any} size={14} color={statusColor} />
-                          <Text style={[styles.badgeText, { color: statusColor }]}>{item.status}</Text>
+                          <Text style={[styles.badgeText, { color: statusColor }]}>{displayStatus}</Text>
                       </View>
                   </View>
-                  <Text style={styles.date}>{dateString}</Text>
-                  
+
+                  <Text style={styles.date}>Submitted: {dateString}</Text>
+                  {reviewedDate && (
+                      <Text style={[styles.date, { color: '#94a3b8', marginTop: -6 }]}>Reviewed: {reviewedDate}</Text>
+                  )}
+
                   {item.medicines && item.medicines.length > 0 && (
                       <View style={styles.medicinesBox}>
                           <Text style={styles.medicinesLabel}>Extracted Items:</Text>
@@ -115,6 +131,15 @@ export default function Prescriptions() {
                           </Text>
                       </View>
                   )}
+
+                  {(item.status === 'Rejected') && item.notes ? (
+                      <View style={[styles.medicinesBox, { marginTop: 8, backgroundColor: '#fef2f2', borderColor: '#fecaca' }]}>
+                          <Text style={[styles.medicinesLabel, { color: '#dc2626' }]}>Rejection Reason:</Text>
+                          <Text style={[styles.medicines, { color: '#991b1b' }]} numberOfLines={3}>
+                              {item.notes}
+                          </Text>
+                      </View>
+                  ) : null}
               </View>
           </View>
       );
