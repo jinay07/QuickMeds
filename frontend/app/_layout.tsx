@@ -8,9 +8,12 @@ import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import * as Location from 'expo-location';
 import { doc, setDoc, GeoPoint } from 'firebase/firestore';
 import { db } from '../services/firebase';
+import * as ScreenOrientation from 'expo-screen-orientation';
 
 // Prevent the splash screen from auto-hiding
-SplashScreen.preventAutoHideAsync().catch(() => { });
+SplashScreen.preventAutoHideAsync().catch((e) => {
+  // Ignore error if it's already hidden (happens on fast refresh)
+});
 
 // Ignore specific non-critical warnings
 LogBox.ignoreLogs([
@@ -24,7 +27,9 @@ LogBox.ignoreLogs([
   // Ignore layout warnings for routes that exist but are nested
   "[Layout children]: No route named",
   // Ignore expo-image deprecation warnings
-  "Prop \"resizeMode\" is deprecated"
+  "Prop \"resizeMode\" is deprecated",
+  // Ignore splash screen hot-reload errors
+  "No native splash screen registered for given view controller"
 ]);
 
 // Custom error boundary component
@@ -142,6 +147,11 @@ export default function RootLayout() {
     'sora_light': require('../assets/fonts/sora_light.ttf')
   });
   const [appReady, setAppReady] = useState(false);
+
+  useEffect(() => {
+    // Lock orientation to portrait so native UI elements like Alerts never rotate
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(console.warn);
+  }, []);
 
   useEffect(() => {
     // Hide the splash screen when fonts are loaded or there's an error
