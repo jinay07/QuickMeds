@@ -199,10 +199,16 @@ export default function OrderDetails() {
                     </Text>
                 </View>
                 <Text style={styles.seller}>Sold by: {order.pharmacyName || order.sellerId || 'QuickMeds'}</Text>
-                <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : Colors.light.primary }]}>
+                <Text style={[styles.status, { color: order.status === 'Delivered' ? 'green' : order.status === 'Cancelled' ? 'red' : Colors.light.primary }]}>
                     {order.status}
                 </Text>
-                {order.deliveryWindow && order.status !== 'Delivered' && (
+                {order.status === 'Cancelled' && order.cancelReason && (
+                    <View style={{ backgroundColor: '#fef2f2', padding: 12, borderRadius: 8, marginTop: 10, borderWidth: 1, borderColor: '#fecaca' }}>
+                        <Text style={{ color: '#ef4444', fontWeight: 'bold', marginBottom: 4 }}>Order Cancelled</Text>
+                        <Text style={{ color: '#ef4444', fontSize: 13 }}>{order.cancelReason}</Text>
+                    </View>
+                )}
+                {order.deliveryWindow && order.status !== 'Delivered' && order.status !== 'Cancelled' && (
                     <Text style={styles.etaText}>
                         Estimated Delivery: {order.deliveryWindow.formatted}
                     </Text>

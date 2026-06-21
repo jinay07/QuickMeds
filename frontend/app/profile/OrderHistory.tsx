@@ -188,7 +188,7 @@ export default function Orders() {
                     </View>
                     <View style={styles.statusBadge}>
                         <Text style={[styles.statusText, {
-                            color: item.status === 'Delivered' ? '#28a745' : Colors.light.primary
+                            color: item.status === 'Delivered' ? '#28a745' : item.status === 'Cancelled' ? '#ef4444' : Colors.light.primary
                         }]}>
                             {item.status}
                         </Text>

@@ -259,6 +259,7 @@ export default function Checkout() {
                 const formData = new FormData();
                 formData.append('image', { uri, name: filename, type: 'image/jpeg' } as any);
                 formData.append('userId', currentUser?.uid || 'unknown');
+                formData.append('cartMedicines', selectedItemsList.map((item: any) => item.name).join(', '));
 
                 const response = await fetch('https://quickmeds-l0dz.onrender.com/upload-prescription', {
                     method: 'POST',
@@ -270,18 +271,22 @@ export default function Checkout() {
 
                 setPrescriptionUrl(data.url);
 
-                // Simulate Hybrid OCR System
-                setTimeout(() => {
-                    const randomScore = Math.floor(Math.random() * 50) + 50;
-                    const status = randomScore >= 85 ? 'approved' : 'needs_review';
-                    setOcrResult({ status, score: randomScore });
-                    if (status === 'needs_review') setPaymentMethod('Cash on Delivery');
-                    setPrescriptionUploading(false);
-                }, 2000);
+                // Use the real Gemini Vision OCR result from the backend
+                if (data.ocrResult) {
+                    setOcrResult({ status: data.ocrResult.status, score: data.ocrResult.score });
+                    if (data.ocrResult.status === 'needs_review') {
+                        setPaymentMethod('Cash on Delivery');
+                    }
+                } else {
+                    setOcrResult({ status: 'needs_review', score: 0 });
+                    setPaymentMethod('Cash on Delivery');
+                }
+                
+                setPrescriptionUploading(false);
 
-            } catch (e) {
+            } catch (e: any) {
                 console.error('Prescription upload error', e);
-                Alert.alert('Upload Failed', 'Could not upload the prescription. Try again.');
+                Alert.alert('Invalid Document', e.message || 'Could not upload the prescription. Try again.');
                 setPrescriptionUploading(false);
             }
         }

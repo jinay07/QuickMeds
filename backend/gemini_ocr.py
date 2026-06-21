@@ -149,3 +149,95 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
         "dimensions": {"width": 0, "height": 0},
         "results": results
     }
+
+def gemini_verify_prescription(image_bytes: bytes, cart_medicines: str) -> dict:
+    """
+    Verifies if an image is a medical prescription and cross-checks with cart medicines.
+    Returns JSON dictionary.
+    """
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY environment variable not set")
+
+    if image_bytes[:3] == b'\xff\xd8\xff':
+        mime_type = "image/jpeg"
+    elif image_bytes[:8] == b'\x89PNG\r\n\x1a\n':
+        mime_type = "image/png"
+    elif image_bytes[:4] == b'RIFF' and image_bytes[8:12] == b'WEBP':
+        mime_type = "image/webp"
+    else:
+        mime_type = "image/jpeg"
+
+    image_b64 = base64.b64encode(image_bytes).decode('utf-8')
+
+    prompt = f"""You are a medical document verifier.
+Analyze the image. Is it a valid medical prescription (handwritten or printed) or a medical invoice/bill?
+If the image is completely irrelevant (e.g., a photo of a dog, a car, a selfie, a blank wall), reject it.
+If it is a medical document but blurry/unreadable, accept it as a document but extract what you can.
+
+The user is trying to order the following medicines:
+[{cart_medicines}]
+
+RETURN STRICTLY A JSON OBJECT with the following keys:
+{{
+  "is_document": true/false (false only if obviously not a medical document),
+  "reason": "Explain why it is rejected or accepted",
+  "doctor_name": "extracted name or null",
+  "date": "extracted date or null",
+  "medicines_found": ["array of strings"],
+  "match_score": 0-100 (how well medicines_found matches the requested cart medicines. 0 if unreadable),
+  "ocr_text": "all raw text extracted from the document"
+}}
+NO MARKDOWN. PURE JSON ONLY."""
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-3.5-flash:generateContent?key={{api_key}}"
+    )
+    payload = {{
+        "contents": [{{
+            "parts": [
+                {{
+                    "inline_data": {{
+                        "mime_type": mime_type,
+                        "data": image_b64
+                    }}
+                }},
+                {{"text": prompt}}
+            ]
+        }}],
+        "generationConfig": {{
+            "temperature": 0,
+            "maxOutputTokens": 1024
+        }}
+    }}
+
+    for attempt in range(3):
+        resp = requests.post(url, json=payload, headers={{"Content-Type": "application/json"}}, timeout=30)
+        if resp.status_code == 429:
+            time.sleep((attempt + 1) * 3)
+            continue
+        break
+        
+    resp.raise_for_status()
+
+    data = resp.json()
+    raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+    if raw.startswith("`"):
+        parts = raw.split("`")
+        raw = parts[1] if len(parts) > 1 else raw
+        if raw.startswith("json"):
+            raw = raw[4:]
+    raw = raw.strip()
+
+    try:
+        return json.loads(raw)
+    except Exception as e:
+        print(f"[GeminiOCR] JSON Decode Error: {{e}}. Raw: {{raw}}")
+        return {{
+            "is_document": True,
+            "reason": "Failed to parse AI response, sending to manual review",
+            "match_score": 0,
+            "ocr_text": raw
+        }}

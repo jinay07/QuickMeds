@@ -274,6 +274,19 @@ def upload_prescription():
         import time
         import os
         from werkzeug.utils import secure_filename
+        from gemini_ocr import gemini_verify_prescription
+        
+        cart_medicines = request.form.get('cartMedicines', '')
+        
+        print(f"[Upload-Prescription] Verifying with Gemini. Cart Medicines: {cart_medicines}")
+        gemini_result = gemini_verify_prescription(image_bytes, cart_medicines)
+        
+        if not gemini_result.get("is_document", True):
+            print(f"[Upload-Prescription] Gemini Rejected: {gemini_result.get('reason')}")
+            return jsonify({
+                "success": False, 
+                "message": gemini_result.get("reason", "Please upload a valid medical prescription image.")
+            }), 400
         
         # Bypass Firebase Storage completely to avoid the billing/initialization issue.
         # Store the prescription in the backend's static folder and serve it directly.
@@ -290,10 +303,20 @@ def upload_prescription():
         base_url = request.host_url.rstrip('/')
         url = f"{base_url}/static/prescriptions/{filename}"
         
-        return jsonify({"success": True, "url": url})
+        return jsonify({
+            "success": True, 
+            "url": url,
+            "ocrResult": {
+                "score": gemini_result.get("match_score", 0),
+                "status": "approved" if gemini_result.get("match_score", 0) >= 85 else "needs_review",
+                "text": gemini_result.get("ocr_text", "")
+            }
+        })
         
     except Exception as e:
         print(f"[Upload-Prescription] Error: {e}")
+        import traceback
+        traceback.print_exc()
         return jsonify({"success": False, "message": str(e)}), 500
 
 
