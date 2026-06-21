@@ -44,17 +44,24 @@ const SearchHeader = ({ showBackButton = false, title }) => {
   const [activeOrders, setActiveOrders] = useState([]);
   const [trackingModalVisible, setTrackingModalVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [hasTappedBadge, setHasTappedBadge] = useState(false);
   const slideAnim = useState(new Animated.Value(300))[0];
   const pulseAnim = useState(new Animated.Value(1))[0];
+  const chevronAnim = useState(new Animated.Value(0))[0];
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, []);
 
-  // Pulse the badge when there's an active order to hint it's tappable
+  // Pulse animation — stops once user taps the badge; resets when a new order comes in
   useEffect(() => {
-    if (processedOrders && processedOrders.length > 0) {
+    setHasTappedBadge(false); // new order count → show hint again
+  }, [processedOrders?.length]);
+
+  useEffect(() => {
+    if (processedOrders && processedOrders.length > 0 && !hasTappedBadge) {
+      // Scale pulse on the whole badge
       const pulse = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, { toValue: 1.04, duration: 600, useNativeDriver: true }),
@@ -62,12 +69,22 @@ const SearchHeader = ({ showBackButton = false, title }) => {
           Animated.delay(2000),
         ])
       );
+      // Chevron nudge — bounces down 3px to signal "tap to expand"
+      const chevron = Animated.loop(
+        Animated.sequence([
+          Animated.timing(chevronAnim, { toValue: 3, duration: 400, useNativeDriver: true }),
+          Animated.timing(chevronAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+          Animated.delay(2200),
+        ])
+      );
       pulse.start();
-      return () => pulse.stop();
+      chevron.start();
+      return () => { pulse.stop(); chevron.stop(); };
     } else {
       pulseAnim.setValue(1);
+      chevronAnim.setValue(0);
     }
-  }, [processedOrders?.length]);
+  }, [processedOrders?.length, hasTappedBadge]);
 
   useEffect(() => {
     if (trackingModalVisible) {
@@ -195,6 +212,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                  activeOpacity={0.7}
                  onPress={() => {
                      if (processedOrders.length > 0) {
+                         setHasTappedBadge(true);
                          setTrackingModalVisible(true);
                      }
                  }}
@@ -259,8 +277,14 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                    </>
                  )}
                </View>
+               {/* Chevron-down tap hint — only shown when there are active orders */}
+                {processedOrders.length > 0 && (
+                  <Animated.View style={{ transform: [{ translateY: chevronAnim }], paddingLeft: 2, justifyContent: 'center' }}>
+                    <Ionicons name="chevron-down" size={12} color="#059669" />
+                  </Animated.View>
+                )}
              </TouchableOpacity>
-            </Animated.View>
+            </View>
           </View>
         )}
       </View>
