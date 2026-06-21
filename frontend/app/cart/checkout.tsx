@@ -35,7 +35,7 @@ export default function Checkout() {
     const [selectedAddress, setSelectedAddress] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [paymentMethod, setPaymentMethod] = useState('UPI'); // UPI, Card, COD
-    const [ocrResult, setOcrResult] = useState<{ status: 'approved' | 'needs_review', score: number } | null>(null);
+    const [ocrResult, setOcrResult] = useState<{ status: 'approved' | 'needs_review', score: number, text?: string } | null>(null);
     const [userLoc, setUserLoc] = useState<any>(null); // To store user location for distance calc
     const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
     const [showGSTBreakdown, setShowGSTBreakdown] = useState(false);
@@ -273,12 +273,12 @@ export default function Checkout() {
 
                 // Use the real Gemini Vision OCR result from the backend
                 if (data.ocrResult) {
-                    setOcrResult({ status: data.ocrResult.status, score: data.ocrResult.score });
+                    setOcrResult({ status: data.ocrResult.status, score: data.ocrResult.score, text: data.ocrResult.text });
                     if (data.ocrResult.status === 'needs_review') {
                         setPaymentMethod('Cash on Delivery');
                     }
                 } else {
-                    setOcrResult({ status: 'needs_review', score: 0 });
+                    setOcrResult({ status: 'needs_review', score: 0, text: '' });
                     setPaymentMethod('Cash on Delivery');
                 }
                 
@@ -363,6 +363,7 @@ export default function Checkout() {
                 requiresPrescription: hasPrescriptionRequired ? 'true' : 'false',
                 ocrStatus: ocrResult?.status || '',
                 ocrConfidence: String(ocrResult?.score || 0),
+                ocrText: ocrResult?.text || '',
                 paymentMethod: paymentMethod
             }
         });

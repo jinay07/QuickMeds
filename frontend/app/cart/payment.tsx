@@ -28,7 +28,7 @@ export default function PaymentProcessing() {
             await new Promise(resolve => setTimeout(resolve, 3000));
             setStatus('Confirming Order...');
 
-            const { items, address, groupedItems, totalAmount, fees, prescriptionUrl, requiresPrescription, ocrStatus, ocrConfidence, paymentMethod, travelTime } = params;
+            const { items, address, groupedItems, totalAmount, fees, prescriptionUrl, requiresPrescription, ocrStatus, ocrConfidence, ocrText, paymentMethod, travelTime } = params;
             const parsedItems = JSON.parse(items as string);
             const parsedAddress = JSON.parse(address as string);
             const parsedGroupedItems = JSON.parse(groupedItems as string);
@@ -131,6 +131,7 @@ export default function PaymentProcessing() {
                         imageUrl: prescriptionUrl,
                         status: ocrStatus === 'approved' ? 'Approved' : 'Pending Review',
                         ocrConfidence: Number(ocrConfidence || 0),
+                        ocrText: ocrText as string || '',
                         createdAt: new Date(),
                         medicines: sellerItems.map((i: any) => i.name)
                     });

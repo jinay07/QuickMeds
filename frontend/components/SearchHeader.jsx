@@ -69,7 +69,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
 
       snapshot.forEach((doc) => {
         const data = doc.data();
-        if (data.status !== 'Delivered' && data.status !== 'Cancelled') {
+        if (data.status !== 'Delivered') {
           if (data.createdAt) {
             const orderDate = data.createdAt.toDate();
             if (orderDate >= today) {
@@ -122,6 +122,11 @@ const SearchHeader = ({ showBackButton = false, title }) => {
         deliveredAt: createdAt + totalDuration
     };
   }).filter(o => {
+      if (o.displayStatus === 'Cancelled') {
+          const updatedAtTime = o.updatedAt?.toDate ? o.updatedAt.toDate().getTime() : 
+            (o.updatedAt ? new Date(o.updatedAt).getTime() : 0);
+          return (now - updatedAtTime) < 120000; // Show for 2 minutes
+      }
       if (o.displayStatus !== 'Delivered') return true;
       // Show delivered orders for up to 10 minutes after delivery to reassure user
       return (now - o.deliveredAt) < 10 * 60000;
@@ -204,10 +209,11 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#b45309', marginBottom: 1 }} numberOfLines={1}>QUICKMEDS PROMISE</Text>
                      <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#d97706' }} numberOfLines={1}>Ready when you need</Text>
                    </>
-                 ) : processedOrders.length === 1 ? (
-                   <>
-                     <Text style={{ fontSize: 9, fontWeight: '800', color: '#047857', marginBottom: 1 }} numberOfLines={1}>
-                       {processedOrders[0].displayStatus === 'Delivered' ? 'DELIVERED SUCCESSFULLY 🎉' :
+                  ) : processedOrders.length === 1 ? (
+                    <>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: processedOrders[0].displayStatus === 'Cancelled' ? '#b91c1c' : '#047857', marginBottom: 1 }} numberOfLines={1}>
+                        {processedOrders[0].displayStatus === 'Delivered' ? 'DELIVERED SUCCESSFULLY 🎉' :
+                         processedOrders[0].displayStatus === 'Cancelled' ? 'ORDER CANCELLED ❌' :
                         processedOrders[0].displayStatus === 'Order Placed' ? 'WE GOT YOUR REQUEST' :
                         processedOrders[0].displayStatus === 'Confirmed by Store' ? 'PREPARING WITH CARE' :
                         processedOrders[0].displayStatus === 'Packed' ? 'PACKED WITH LOVE 💚' :
@@ -215,13 +221,15 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                         processedOrders[0].displayStatus === 'Out for Delivery' ? 'ALMOST THERE, STAY STRONG' :
                         processedOrders[0].displayStatus.toUpperCase()}
                      </Text>
-                     <Text style={{ fontSize: 11, fontWeight: 'bold', color: '#059669' }} numberOfLines={1}>
-                       {processedOrders[0].displayStatus === 'Delivered' 
-                           ? (processedOrders[0].earlyOffsetMins > 0 ? `Reached ${processedOrders[0].earlyOffsetMins} Mins Early!` : 'Reached On Time!')
-                           : `${processedOrders[0].displayEta} Mins • ${processedOrders[0].displayStatus}`}
-                     </Text>
-                   </>
-                 ) : (
+                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: processedOrders[0].displayStatus === 'Cancelled' ? '#dc2626' : '#059669' }} numberOfLines={1}>
+                        {processedOrders[0].displayStatus === 'Delivered' 
+                            ? (processedOrders[0].earlyOffsetMins > 0 ? `Reached ${processedOrders[0].earlyOffsetMins} Mins Early!` : 'Reached On Time!')
+                            : processedOrders[0].displayStatus === 'Cancelled'
+                            ? 'Refund initiated if paid'
+                            : `${processedOrders[0].displayEta} Mins • ${processedOrders[0].displayStatus}`}
+                      </Text>
+                    </>
+                  ) : (
                    <>
                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#047857', marginBottom: 1 }} numberOfLines={1}>HEALING IS ON THE WAY</Text>
                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: '#059669' }} numberOfLines={1}>
