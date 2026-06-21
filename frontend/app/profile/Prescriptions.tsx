@@ -1,7 +1,6 @@
 import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useState, useEffect } from "react";
 import {
-    KeyboardAvoidingView,
     StyleSheet,
     Dimensions,
     Platform,
@@ -17,28 +16,13 @@ import { useRouter, useNavigation } from "expo-router";
 import BackButton from "@/components/BackButton";
 import EmptyState from "@/components/EmptyState";
 import { db } from '../../services/firebase';
-import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../../contexts/AuthContext';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '../../constants/Colors';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const isIOS = Platform.OS === 'ios';
-const widthScale = SCREEN_WIDTH / 375;
-const heightScale = SCREEN_HEIGHT / 812;
-const scale = Math.min(widthScale, heightScale);
-const normalize = (size: number) => {
-  const newSize = size * scale;
-  return Math.round(Platform.OS === 'ios' ? newSize : newSize * 1.0);
-};
-
-const spacing = {
-  xs: normalize(4),
-  sm: normalize(8),
-  md: normalize(16),
-  lg: normalize(24),
-  xl: normalize(32)
-};
 
 export default function Prescriptions() {
   const router = useRouter();
@@ -53,23 +37,9 @@ export default function Prescriptions() {
       headerTitle: 'My Prescriptions',
       headerTitleAlign: 'center',
       headerShown: true,
-      headerTransparent: false,
-      headerBlurEffect: 'none',
-      headerStyle: {
-        backgroundColor: '#ffffff',
-        ...(Platform.OS === 'ios' && {
-          shadowColor: 'transparent',
-          shadowOpacity: 0,
-          elevation: 0,
-        }),
-      },
-      headerTitleStyle: {
-        color: '#1D9C93',
-        fontWeight: '600',
-        fontSize: 18,
-      },
+      headerStyle: { backgroundColor: '#ffffff', elevation: 0, shadowOpacity: 0 },
+      headerTitleStyle: { color: '#1D9C93', fontWeight: '700', fontSize: 18 },
       headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
-      
     });
   }, [navigation]);
 
@@ -77,70 +47,83 @@ export default function Prescriptions() {
       if (!currentUser) return;
       const q = query(
           collection(db, 'prescriptions'),
-          where('userId', '==', currentUser.uid),
-          orderBy('createdAt', 'desc')
+          where('userId', '==', currentUser.uid)
       );
       
       const unsubscribe = onSnapshot(q, (snapshot) => {
-          const list = snapshot.docs.map(doc => ({
-              id: doc.id,
-              ...doc.data()
-          }));
+          const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          list.sort((a: any, b: any) => {
+              const aTime = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : 0;
+              const bTime = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : 0;
+              return bTime - aTime;
+          });
           setPrescriptions(list);
           setLoading(false);
       });
-
       return () => unsubscribe();
   }, [currentUser]);
 
   const renderItem = ({ item }: { item: any }) => {
       const date = item.createdAt?.toDate ? item.createdAt.toDate() : new Date();
-      const dateString = date.toLocaleDateString();
+      const dateString = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
       
-      let statusColor = '#059669'; // Green (Approved)
-      let statusBg = '#d1fae5';
+      let statusColor = '#059669'; 
+      let statusBg = '#ecfdf5';
       let icon = 'check-circle';
       
       if (item.status === 'Pending Review') {
           statusColor = '#d97706';
-          statusBg = '#fef3c7';
+          statusBg = '#fffbeb';
           icon = 'clock-outline';
       } else if (item.status === 'Rejected' || item.status === 'Cancelled') {
           statusColor = '#dc2626';
-          statusBg = '#fee2e2';
+          statusBg = '#fef2f2';
           icon = 'close-circle';
       }
 
       return (
           <View style={styles.card}>
-              <TouchableOpacity onPress={() => setSelectedImage(item.imageUrl)}>
-                  <Image source={{ uri: item.imageUrl }} style={styles.image} />
+              <TouchableOpacity style={styles.imageContainer} onPress={() => setSelectedImage(item.imageUrl)}>
+                  {/* Make sure the image takes full space of its container to load correctly */}
+                  {item.imageUrl ? (
+                      <Image source={{ uri: item.imageUrl }} style={styles.image} resizeMode="cover" />
+                  ) : (
+                      <View style={[styles.image, styles.imagePlaceholder]}>
+                          <Ionicons name="document-text-outline" size={32} color="#aaa" />
+                      </View>
+                  )}
+                  <View style={styles.zoomOverlay}>
+                      <Ionicons name="expand" size={16} color="#fff" />
+                  </View>
               </TouchableOpacity>
+              
               <View style={styles.info}>
-                  <Text style={styles.orderId}>Order #{item.orderId?.slice(0,8)}</Text>
+                  <View style={styles.headerRow}>
+                      <Text style={styles.orderId}>Order #{item.orderId?.slice(0,8) || 'N/A'}</Text>
+                      <View style={[styles.badge, { backgroundColor: statusBg }]}>
+                          <MaterialCommunityIcons name={icon as any} size={14} color={statusColor} />
+                          <Text style={[styles.badgeText, { color: statusColor }]}>{item.status}</Text>
+                      </View>
+                  </View>
                   <Text style={styles.date}>{dateString}</Text>
                   
                   {item.medicines && item.medicines.length > 0 && (
-                      <Text style={styles.medicines} numberOfLines={2}>
-                          {item.medicines.join(', ')}
-                      </Text>
+                      <View style={styles.medicinesBox}>
+                          <Text style={styles.medicinesLabel}>Extracted Items:</Text>
+                          <Text style={styles.medicines} numberOfLines={2}>
+                              {item.medicines.join(', ')}
+                          </Text>
+                      </View>
                   )}
-
-                  <View style={[styles.badge, { backgroundColor: statusBg }]}>
-                      <MaterialCommunityIcons name={icon as any} size={14} color={statusColor} />
-                      <Text style={[styles.badgeText, { color: statusColor }]}>{item.status}</Text>
-                  </View>
               </View>
           </View>
       );
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, isIOS && { marginTop: -normalize(15) }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
-        
+    <SafeAreaView style={styles.safeArea}>
         {loading ? (
-            <View style={{flex: 1, justifyContent: 'center', alignItems: 'center'}}>
+            <View style={styles.center}>
                 <ActivityIndicator size="large" color="#1D9C93" />
             </View>
         ) : prescriptions.length > 0 ? (
@@ -155,23 +138,20 @@ export default function Prescriptions() {
             <EmptyState
                 icon="prescriptions"
                 title="Your Prescription Vault is Empty"
-                subtitle="Upload prescriptions to safely get medicines delivered right to your doorstep!"
+                subtitle="Upload prescriptions during checkout to securely get medicines delivered to your doorstep!"
             />
         )}
 
-        {/* Fullscreen Image Modal */}
         <Modal visible={!!selectedImage} transparent={true} animationType="fade" onRequestClose={() => setSelectedImage(null)}>
-            <TouchableOpacity style={styles.modalBg} activeOpacity={1} onPress={() => setSelectedImage(null)}>
+            <View style={styles.modalBg}>
                 <TouchableOpacity style={styles.closeBtn} onPress={() => setSelectedImage(null)}>
-                    <Ionicons name="close-circle" size={36} color="#fff" />
+                    <Ionicons name="close-circle" size={40} color="#ffffff" />
                 </TouchableOpacity>
                 {selectedImage && (
                     <Image source={{ uri: selectedImage }} style={styles.fullImage} resizeMode="contain" />
                 )}
-            </TouchableOpacity>
+            </View>
         </Modal>
-
-      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -179,84 +159,123 @@ export default function Prescriptions() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#ffffff'
+    backgroundColor: '#F8FAFC' // Softer background for premium look
   },
-  container: {
+  center: {
     flex: 1,
-    backgroundColor: '#ffffff'
-  },
-  headerBackButton: {
-    marginLeft: 0,
-    paddingHorizontal: 0,
+    justifyContent: 'center',
+    alignItems: 'center'
   },
   listContainer: {
-      padding: spacing.md,
+      padding: 16,
+      paddingBottom: 40
   },
   card: {
       flexDirection: 'row',
-      backgroundColor: '#f9f9f9',
-      borderRadius: 12,
-      padding: spacing.sm,
-      marginBottom: spacing.md,
+      backgroundColor: '#ffffff',
+      borderRadius: 16,
+      padding: 14,
+      marginBottom: 16,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.05,
+      shadowRadius: 8,
+      elevation: 3,
       borderWidth: 1,
-      borderColor: '#eee',
-      alignItems: 'center'
+      borderColor: '#F1F5F9',
+  },
+  imageContainer: {
+      width: 90,
+      height: 110,
+      borderRadius: 12,
+      overflow: 'hidden',
+      backgroundColor: '#F1F5F9',
+      position: 'relative'
   },
   image: {
-      width: 80,
-      height: 100,
-      borderRadius: 8,
-      backgroundColor: '#e0e0e0',
+      width: '100%',
+      height: '100%',
+  },
+  imagePlaceholder: {
+      justifyContent: 'center',
+      alignItems: 'center'
+  },
+  zoomOverlay: {
+      position: 'absolute',
+      bottom: 6,
+      right: 6,
+      backgroundColor: 'rgba(0,0,0,0.4)',
+      padding: 4,
+      borderRadius: 8
   },
   info: {
       flex: 1,
-      marginLeft: spacing.md,
-      justifyContent: 'center'
+      marginLeft: 16,
+      justifyContent: 'flex-start'
+  },
+  headerRow: {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
+      marginBottom: 4
   },
   orderId: {
-      fontSize: 16,
-      fontWeight: 'bold',
-      color: '#333'
-  },
-  date: {
-      fontSize: 12,
-      color: '#666',
-      marginTop: 2,
+      fontSize: 17,
+      fontWeight: '700',
+      color: '#1E293B',
       marginBottom: 6
   },
-  medicines: {
+  date: {
       fontSize: 13,
-      color: '#444',
-      marginBottom: 8
+      color: '#64748B',
+      fontWeight: '500',
+      marginBottom: 10
+  },
+  medicinesBox: {
+      backgroundColor: '#F8FAFC',
+      padding: 8,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: '#E2E8F0'
+  },
+  medicinesLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: '#475569',
+      marginBottom: 2
+  },
+  medicines: {
+      fontSize: 12,
+      color: '#334155',
+      lineHeight: 18
   },
   badge: {
       flexDirection: 'row',
       alignItems: 'center',
-      alignSelf: 'flex-start',
       paddingHorizontal: 8,
       paddingVertical: 4,
-      borderRadius: 12,
+      borderRadius: 20,
+      alignSelf: 'flex-start'
   },
   badgeText: {
-      fontSize: 11,
-      fontWeight: 'bold',
+      fontSize: 12,
+      fontWeight: '700',
       marginLeft: 4,
   },
   modalBg: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.9)',
+      backgroundColor: 'rgba(0,0,0,0.95)',
       justifyContent: 'center',
       alignItems: 'center'
   },
   fullImage: {
-      width: '90%',
-      height: '80%',
-      borderRadius: 12
+      width: SCREEN_WIDTH,
+      height: SCREEN_HEIGHT * 0.8,
   },
   closeBtn: {
       position: 'absolute',
-      top: 50,
+      top: Platform.OS === 'ios' ? 60 : 40,
       right: 20,
-      zIndex: 10
+      zIndex: 10,
+      padding: 8
   }
 });

@@ -139,7 +139,7 @@ export default function OrderDetails() {
 
     // Effect 2: Simulate Progression (Check every 5s)
     useEffect(() => {
-        if (!order || !currentUser || !orderId || order.status === 'Delivered') return;
+        if (!order || !currentUser || !orderId || order.status === 'Delivered' || order.status === 'Cancelled') return;
 
         const checkAndUpdateStatus = async () => {
             const now = Date.now();
