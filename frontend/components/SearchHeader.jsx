@@ -90,15 +90,8 @@ const SearchHeader = ({ showBackButton = false, title }) => {
     const estimatedDelivery = data.estimatedDelivery?.toDate ? data.estimatedDelivery.toDate().getTime() :
         (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : createdAt + 900000);
     
-    let earlyOffset = 0;
-    if (data.id) {
-        const magicNumber = data.id.charCodeAt(0) % 3;
-        if (magicNumber === 1) earlyOffset = 2 * 60 * 1000;
-        if (magicNumber === 2) earlyOffset = 5 * 60 * 1000;
-    }
-
-    const totalDuration = Math.max(60000, estimatedDelivery - createdAt - earlyOffset);
     const elapsed = now - createdAt;
+    const totalDuration = Math.max(60000, estimatedDelivery - createdAt);
 
     let displayStatus = data.status;
     if (data.status !== 'Delivered' && data.status !== 'Cancelled') {
@@ -110,21 +103,27 @@ const SearchHeader = ({ showBackButton = false, title }) => {
         else displayStatus = 'Order Placed';
     }
 
-    let remainingMs = Math.max(0, estimatedDelivery - earlyOffset - now);
-    if (displayStatus === 'Delivered') remainingMs = 0;
-    const remainingMins = Math.ceil(remainingMs / 60000);
+    let displayEta = '';
+    if (data.deliveryWindow && data.deliveryWindow.formatted) {
+        displayEta = data.deliveryWindow.formatted;
+    } else {
+        let remainingMs = Math.max(0, estimatedDelivery - now);
+        if (displayStatus === 'Delivered') remainingMs = 0;
+        const remainingMins = Math.ceil(remainingMs / 60000);
+        displayEta = `${remainingMins} Mins`;
+    }
 
     return {
         ...data,
         displayStatus,
-        displayEta: remainingMins,
-        earlyOffsetMins: Math.round(earlyOffset / 60000),
+        displayEta,
         deliveredAt: createdAt + totalDuration
     };
   }).filter(o => {
       if (o.displayStatus === 'Cancelled') {
-          const updatedAtTime = o.updatedAt?.toDate ? o.updatedAt.toDate().getTime() : 
-            (o.updatedAt ? new Date(o.updatedAt).getTime() : 0);
+          const updatedAtTime = o.cancelledAt?.toDate ? o.cancelledAt.toDate().getTime() : 
+            (o.updatedAt?.toDate ? o.updatedAt.toDate().getTime() : 
+              (o.updatedAt ? new Date(o.updatedAt).getTime() : 0));
           return (now - updatedAtTime) < 120000; // Show for 2 minutes
       }
       if (o.displayStatus !== 'Delivered') return true;
@@ -223,10 +222,10 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                      </Text>
                       <Text style={{ fontSize: 11, fontWeight: 'bold', color: processedOrders[0].displayStatus === 'Cancelled' ? '#dc2626' : '#059669' }} numberOfLines={1}>
                         {processedOrders[0].displayStatus === 'Delivered' 
-                            ? (processedOrders[0].earlyOffsetMins > 0 ? `Reached ${processedOrders[0].earlyOffsetMins} Mins Early!` : 'Reached On Time!')
+                            ? 'Reached On Time!'
                             : processedOrders[0].displayStatus === 'Cancelled'
                             ? 'Refund initiated if paid'
-                            : `${processedOrders[0].displayEta} Mins • ${processedOrders[0].displayStatus}`}
+                            : `ETA: ${processedOrders[0].displayEta} • ${processedOrders[0].displayStatus}`}
                       </Text>
                     </>
                   ) : (
@@ -235,7 +234,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: '#059669' }} numberOfLines={1}>
                        {processedOrders.every(o => o.displayStatus === 'Delivered') 
                            ? 'All Orders Delivered!' 
-                           : `${Math.min(...processedOrders.filter(o => o.displayStatus !== 'Delivered').map(o => o.displayEta))} Mins • ${processedOrders.length} Orders`}
+                           : `ETA: ${processedOrders.filter(o => o.displayStatus !== 'Delivered')[0]?.displayEta || ''} • ${processedOrders.length} Orders`}
                      </Text>
                    </>
                  )}

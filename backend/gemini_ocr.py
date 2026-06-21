@@ -208,7 +208,7 @@ NO MARKDOWN. PURE JSON ONLY."""
         }],
         "generationConfig": {
             "temperature": 0,
-            "maxOutputTokens": 1024
+            "maxOutputTokens": 4096
         }
     }
 

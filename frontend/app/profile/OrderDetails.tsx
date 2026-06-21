@@ -147,14 +147,7 @@ export default function OrderDetails() {
             const estimatedDelivery = order.estimatedDelivery?.toDate ? order.estimatedDelivery.toDate().getTime() :
                 (order.estimatedDelivery ? new Date(order.estimatedDelivery).getTime() : createdAt + 900000); // fallback 15m
 
-            let earlyOffset = 0;
-            if (order.id) {
-                const magicNumber = order.id.charCodeAt(0) % 3;
-                if (magicNumber === 1) earlyOffset = 2 * 60 * 1000;
-                if (magicNumber === 2) earlyOffset = 5 * 60 * 1000;
-            }
-
-            const totalDuration = Math.max(60000, estimatedDelivery - createdAt - earlyOffset);
+            const totalDuration = Math.max(60000, estimatedDelivery - createdAt);
             const elapsed = now - createdAt;
 
             let newStatus = order.status;

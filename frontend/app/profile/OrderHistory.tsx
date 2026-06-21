@@ -13,19 +13,12 @@ import { formatTime } from '../../utils/delivery';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const getStatusForTime = (createdAtMs: number, estimatedDeliveryMs?: number, orderId?: string) => {
-    const now = Date.now();
-    const elapsed = now - createdAtMs;
+export const getStatusForTime = (createdAt: number, estimatedDelivery: number | null, orderId?: string) => {
+    const elapsed = Date.now() - createdAt;
+    
+    if (estimatedDelivery) {
+        const totalDuration = Math.max(60000, estimatedDelivery - createdAt);
 
-    // If we have an estimated delivery time, use it for proportions
-    if (estimatedDeliveryMs) {
-        let earlyOffset = 0;
-        if (orderId) {
-            const magicNumber = orderId.charCodeAt(0) % 3;
-            if (magicNumber === 1) earlyOffset = 2 * 60 * 1000; // 2 mins early
-            if (magicNumber === 2) earlyOffset = 5 * 60 * 1000; // 5 mins early
-        }
-        const totalDuration = Math.max(60000, estimatedDeliveryMs - createdAtMs - earlyOffset);
         // Adjusted timing for more realistic progression:
         // Order Placed -> Confirmed by Store: 5% (quick)
         // Confirmed by Store -> Packed: 20% (medium)
@@ -216,17 +209,9 @@ export default function Orders() {
                         {item.estimatedDelivery && (
                             <Text style={[styles.etaText, item.status === 'Delivered' && { color: '#059669', fontWeight: 'bold' }]}>
                                 {item.status === 'Delivered' ? (
-                                    (() => {
-                                        let earlyOffset = 0;
-                                        if (item.id) {
-                                            const magicNumber = item.id.charCodeAt(0) % 3;
-                                            if (magicNumber === 1) earlyOffset = 2; // 2 mins early
-                                            if (magicNumber === 2) earlyOffset = 5; // 5 mins early
-                                        }
-                                        return earlyOffset > 0 ? `Reached ${earlyOffset} Mins Early! 🎉` : 'Reached On Time! 🎉';
-                                    })()
+                                    'Reached On Time! 🎉'
                                 ) : (
-                                    `ETA: ${formatTime(new Date(item.estimatedDelivery))}`
+                                    `ETA: ${item.deliveryWindow?.formatted ? item.deliveryWindow.formatted : formatTime(new Date(item.estimatedDelivery))}`
                                 )}
                             </Text>
                         )}
