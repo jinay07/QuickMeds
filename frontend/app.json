@@ -26,6 +26,12 @@
           "backgroundColor": "#1D9C93"
         }
       ],
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT"
+        }
+      ],
       "expo-web-browser"
     ],
     "userInterfaceStyle": "light",
