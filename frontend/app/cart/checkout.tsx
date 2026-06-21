@@ -23,6 +23,7 @@ import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/de
 import { getDistance } from 'geolib';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function Checkout() {
     const navigation = useNavigation();
@@ -44,6 +45,39 @@ export default function Checkout() {
     const [freeDeliveryAbove, setFreeDeliveryAbove] = useState(800);
     const [prescriptionUrl, setPrescriptionUrl] = useState<string | null>(null);
     const [prescriptionUploading, setPrescriptionUploading] = useState(false);
+    const [currentTime, setCurrentTime] = useState(Date.now());
+
+    // 1. ETA Timer
+    useEffect(() => {
+        const interval = setInterval(() => setCurrentTime(Date.now()), 15000);
+        return () => clearInterval(interval);
+    }, []);
+
+    // 2. Load Rx Cache
+    useEffect(() => {
+        const loadCache = async () => {
+            try {
+                const cachedStr = await AsyncStorage.getItem('checkout_rx_cache');
+                if (cachedStr) {
+                    const parsed = JSON.parse(cachedStr);
+                    const now = Date.now();
+                    // 15 minutes expiry
+                    if (now - parsed.timestamp < 15 * 60000) {
+                        setPrescriptionUrl(parsed.url);
+                        setOcrResult(parsed.ocrResult);
+                        if (parsed.ocrResult?.status === 'needs_review') {
+                            setPaymentMethod('Cash on Delivery');
+                        }
+                    } else {
+                        await AsyncStorage.removeItem('checkout_rx_cache');
+                    }
+                }
+            } catch (e) {
+                // ignore
+            }
+        };
+        loadCache();
+    }, []);
 
     // Fees
     // CONSTANTS defined inside render to depend on groupedItems
@@ -272,15 +306,21 @@ export default function Checkout() {
                 setPrescriptionUrl(data.url);
 
                 // Use the real Gemini Vision OCR result from the backend
+                let finalOcrResult = { status: 'needs_review', score: 0, text: '' };
                 if (data.ocrResult) {
-                    setOcrResult({ status: data.ocrResult.status, score: data.ocrResult.score, text: data.ocrResult.text });
-                    if (data.ocrResult.status === 'needs_review') {
-                        setPaymentMethod('Cash on Delivery');
-                    }
-                } else {
-                    setOcrResult({ status: 'needs_review', score: 0, text: '' });
+                    finalOcrResult = { status: data.ocrResult.status, score: data.ocrResult.score, text: data.ocrResult.text };
+                }
+                
+                setOcrResult(finalOcrResult as any);
+                if (finalOcrResult.status === 'needs_review') {
                     setPaymentMethod('Cash on Delivery');
                 }
+
+                AsyncStorage.setItem('checkout_rx_cache', JSON.stringify({
+                    url: data.url,
+                    ocrResult: finalOcrResult,
+                    timestamp: Date.now()
+                })).catch(() => {});
                 
                 setPrescriptionUploading(false);
 
@@ -345,6 +385,8 @@ export default function Checkout() {
             distanceKm = distMeters / 1000;
         }
         const exactTravelTime = calculateTravelDuration(distanceKm);
+        // Clear the cached prescription now that we are placing the order
+        AsyncStorage.removeItem('checkout_rx_cache').catch(() => {});
 
         router.push({
             pathname: '/cart/payment',
