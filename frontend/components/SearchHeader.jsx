@@ -284,7 +284,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                   </Animated.View>
                 )}
              </TouchableOpacity>
-            </View>
+            </Animated.View>
           </View>
         )}
       </View>
