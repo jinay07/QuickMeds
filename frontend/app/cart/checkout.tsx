@@ -61,8 +61,8 @@ export default function Checkout() {
                 if (cachedStr) {
                     const parsed = JSON.parse(cachedStr);
                     const now = Date.now();
-                    // 15 minutes expiry
-                    if (now - parsed.timestamp < 15 * 60000) {
+                    // 7 minutes expiry
+                    if (now - parsed.timestamp < 7 * 60000) {
                         setPrescriptionUrl(parsed.url);
                         setOcrResult(parsed.ocrResult);
                         if (parsed.ocrResult?.status === 'needs_review') {
