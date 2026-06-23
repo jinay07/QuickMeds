@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Colors } from '@/constants/Colors';
 import QuantitySelector from '@/components/QuantitySelector';
-import { collection, addDoc, getDocs, setDoc, doc, getDoc, query, where } from 'firebase/firestore';
+import { collection, addDoc, getDocs, setDoc, doc, getDoc, query, where, updateDoc } from 'firebase/firestore';
 import { db } from '../../services/firebase';
 import { GeoPoint } from 'firebase/firestore';
 import { getDistance } from 'geolib';
@@ -12,6 +12,7 @@ import CartBadgeIcon from '@/components/CartBadgeIcon';
 import BackButton from '@/components/BackButton';
 import { useAuth } from '../../contexts/AuthContext';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/delivery';
 
 // Define Seller type
 interface Seller {
@@ -42,12 +43,40 @@ const ProductDetail = () => {
     try {
       // Use currentUser.uid if available, fallback to '1'
       const userId = currentUser?.uid || '1';
+
+      if (currentUser?.uid) {
+        // 1. Try fetching saved addresses first
+        const addressSnap = await getDocs(collection(db, 'customers', userId, 'addresses'));
+        if (!addressSnap.empty) {
+          const addressList = addressSnap.docs.map(d => d.data());
+          // Prioritize: 1. isDefault 2. Home 3. First available
+          const defaultAddr = addressList.find(a => a.isDefault) || 
+                              addressList.find(a => a.type?.toLowerCase() === 'home') || 
+                              addressList[0];
+                              
+          if (defaultAddr && defaultAddr.location) {
+             const lat = defaultAddr.location.latitude || defaultAddr.location._lat;
+             const lng = defaultAddr.location.longitude || defaultAddr.location._long;
+             
+             if (lat !== undefined && lng !== undefined) {
+               setUserCoordinates({ latitude: lat, longitude: lng });
+               return { latitude: lat, longitude: lng };
+             }
+          }
+        }
+      }
+
+      // 2. Fallback to device location stored on user doc
       const userDoc = await getDoc(doc(db, 'customers', userId));
       const userData = userDoc.data();
-      if (userData && userData.location instanceof GeoPoint) {
-        const { latitude, longitude } = userData.location;
-        setUserCoordinates({ latitude, longitude });
-        return { latitude, longitude };
+      if (userData && userData.location) {
+        const lat = userData.location.latitude || userData.location._lat;
+        const lng = userData.location.longitude || userData.location._long;
+        
+        if (lat !== undefined && lng !== undefined) {
+          setUserCoordinates({ latitude: lat, longitude: lng });
+          return { latitude: lat, longitude: lng };
+        }
       }
     } catch (error) {
       console.error('Error fetching user coordinates:', error);
@@ -320,7 +349,11 @@ const ProductDetail = () => {
       });
 
       if (existingCartItem) {
-        setTimeout(() => Alert.alert('Already in Cart', 'This item is already in your cart.'), 0);
+        const existingData = existingCartItem.data();
+        await updateDoc(existingCartItem.ref, {
+          quantity: Number(existingData.quantity || 1) + Number(quantity || 1)
+        });
+        setTimeout(() => Alert.alert('Cart Updated', 'Additional quantity added to your cart'), 0);
         return;
       }
 
@@ -360,13 +393,11 @@ const ProductDetail = () => {
     return price.toLocaleString();
   };
 
-  const calculateEstimatedDeliveryTime = (distance: number, speed: number = 30) => {
-    // Calculate estimated time in minutes
-    const timeInHours = distance / speed;
-    const timeInMinutes = timeInHours * 60;
-    return Math.round(timeInMinutes); // Round the time to nearest minute
+  const getDeliveryTimeStr = (distance: number) => {
+    const travelTime = calculateTravelDuration(distance);
+    const window = calculateDeliveryWindow(travelTime);
+    return window.formatted;
   };
-
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }}>
@@ -459,9 +490,9 @@ const ProductDetail = () => {
                           : 'Calculating...'}
                       </Text>
                       <Text style={styles.seller_detail}>
-                        Est. Delivery Time:{' '}
+                        Est. Delivery:{' '}
                         {distance !== null
-                          ? `${calculateEstimatedDeliveryTime(distance)} min`
+                          ? getDeliveryTimeStr(distance)
                           : 'Calculating...'}
                       </Text>
                     </View>

@@ -130,7 +130,9 @@ export default function Checkout() {
             setAddresses(addressList);
             if (addressList.length > 0) {
                 // Default to first or one marked as default (if exists)
-                const addr = addressList[0];
+                const addr = addressList.find((a: any) => a.isDefault) || 
+                             addressList.find((a: any) => a.type?.toLowerCase() === 'home') || 
+                             addressList[0];
                 setSelectedAddress(addr);
                 fetchDeliveryFeeForAddress(addr);
             }
@@ -382,18 +384,34 @@ export default function Checkout() {
             return acc;
         }, {});
 
-        // Compute exactly the same travelTime as displayed to the user
-        let distanceKm = 10;
-        if (selectedItemsList[0]?.sellerLocation && selectedAddress?.location) {
-            const distMeters = getDistance(
-                { latitude: selectedAddress.location.latitude, longitude: selectedAddress.location.longitude },
-                { latitude: selectedItemsList[0].sellerLocation.latitude, longitude: selectedItemsList[0].sellerLocation.longitude }
-            );
-            distanceKm = distMeters / 1000;
+        // Compute a LOCKED delivery window PER SELLER so every order stores the same ETA
+        // that was displayed to the user in the checkout screen.
+        const perSellerLockedWindows: Record<string, { formatted: string; minISO: string; maxISO: string; isFallback?: boolean }> = {};
+        for (const sellerId of Object.keys(groupedSelectedItems)) {
+            const sellerItems = groupedSelectedItems[sellerId];
+            const sellerLoc = sellerItems[0]?.sellerLocation;
+            let dKm = 10;
+            let isFallback = false;
+            const userLocation = selectedAddress?.location;
+            if (sellerLoc && userLocation) {
+                const dMeters = getDistance(
+                    { latitude: userLocation.latitude, longitude: userLocation.longitude },
+                    { latitude: sellerLoc.latitude, longitude: sellerLoc.longitude }
+                );
+                dKm = dMeters / 1000;
+            } else {
+                isFallback = true;
+            }
+            const tt = calculateTravelDuration(dKm);
+            const win = calculateDeliveryWindow(tt);
+            perSellerLockedWindows[sellerId] = {
+                formatted: win.formatted,
+                minISO: win.minTime.toISOString(),
+                maxISO: win.maxTime.toISOString(),
+                isFallback
+            };
         }
-        const exactTravelTime = calculateTravelDuration(distanceKm);
-        // Lock the delivery window at checkout time so payment.tsx uses the exact same times
-        const lockedDeliveryWindow = calculateDeliveryWindow(exactTravelTime);
+
         // Clear the cached prescription now that we are placing the order
         AsyncStorage.removeItem('checkout_rx_cache').catch(() => {});
 
@@ -401,11 +419,6 @@ export default function Checkout() {
             pathname: '/cart/payment',
             params: {
                 totalAmount: grandTotal,
-                travelTime: String(exactTravelTime),
-                // Pass the locked window so payment.tsx doesn't recalculate with a later timestamp
-                lockedDeliveryWindowFormatted: lockedDeliveryWindow.formatted,
-                lockedDeliveryWindowMin: lockedDeliveryWindow.minTime.toISOString(),
-                lockedDeliveryWindowMax: lockedDeliveryWindow.maxTime.toISOString(),
                 items: JSON.stringify(selectedItemsList),
                 address: JSON.stringify(selectedAddress),
                 groupedItems: JSON.stringify(groupedSelectedItems),
@@ -414,6 +427,8 @@ export default function Checkout() {
                     platformFee: PLATFORM_FEE,
                     gst: gstAmount
                 }),
+                // Pass per-seller locked windows so payment.tsx uses exact checkout ETAs
+                perSellerLockedWindows: JSON.stringify(perSellerLockedWindows),
                 prescriptionUrl: prescriptionUrl || '',
                 requiresPrescription: hasPrescriptionRequired ? 'true' : 'false',
                 ocrStatus: ocrResult?.status || '',
@@ -429,23 +444,27 @@ export default function Checkout() {
     };
 
     const getDeliveryTimeForGroup = (items: any[]) => {
-        if (!items || items.length === 0) return 'Calculating...';
+        if (!items || items.length === 0) return { text: 'Calculating...', isFallback: false };
 
         const sellerLoc = items[0].sellerLocation;
-        const userLocation = selectedAddress?.location || userLoc;
+        const userLocation = selectedAddress?.location;
 
         let distanceKm = 10; // Default fallback distance 10km as per requirement
+        let isFallback = false;
+
         if (sellerLoc && userLocation) {
             const distMeters = getDistance(
                 { latitude: userLocation.latitude, longitude: userLocation.longitude },
                 { latitude: sellerLoc.latitude, longitude: sellerLoc.longitude }
             );
             distanceKm = distMeters / 1000;
+        } else {
+            isFallback = true;
         }
 
         const travelTime = calculateTravelDuration(distanceKm);
         const window = calculateDeliveryWindow(travelTime);
-        return `Est. Delivery: ${window.formatted} (${travelTime + 3 + 2} mins)`;
+        return { text: `Est. Delivery: ${window.formatted}`, isFallback };
     };
 
     if (loading) {
@@ -493,11 +512,11 @@ export default function Checkout() {
                         <View key={sellerId} style={styles.sellerGroup}>
                             <View style={styles.sellerHeader}>
                                 <MaterialIcons name="storefront" size={20} color="#555" />
-                                <Text style={styles.sellerName}>Seller ID: {sellerId}</Text>
+                                <Text style={styles.sellerName}>{groupedItems[sellerId][0]?.pharmacyName || 'QuickMeds Pharmacy'}</Text>
                             </View>
                             {/* Realistic Delivery Time */}
                             <Text style={styles.deliveryTime}>
-                                {selectedAddress ? getDeliveryTimeForGroup(groupedItems[sellerId]) : 'Select Address to view ETA'}
+                                {selectedAddress ? getDeliveryTimeForGroup(groupedItems[sellerId]).text : 'Select Address to view ETA'}
                             </Text>
 
                             {groupedItems[sellerId].map((item: any, index: number) => (

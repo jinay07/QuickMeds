@@ -7,7 +7,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Colors } from '@/constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { calculateDeliveryWindow, calculateTravelDuration } from '../../utils/delivery';
-import { getDistance } from 'geolib';
 import { sendAdminNotification } from '../../utils/notifications';
 
 export default function PaymentProcessing() {
@@ -28,12 +27,14 @@ export default function PaymentProcessing() {
             await new Promise(resolve => setTimeout(resolve, 3000));
             setStatus('Confirming Order...');
 
-            const { items, address, groupedItems, totalAmount, fees, prescriptionUrl, requiresPrescription, ocrStatus, ocrConfidence, ocrText, paymentMethod, travelTime } = params;
+            const { items, address, groupedItems, totalAmount, fees, prescriptionUrl, requiresPrescription, ocrStatus, ocrConfidence, ocrText, paymentMethod } = params;
             const parsedItems = JSON.parse(items as string);
             const parsedAddress = JSON.parse(address as string);
             const parsedGroupedItems = JSON.parse(groupedItems as string);
             const parsedFees = fees ? JSON.parse(fees as string) : { deliveryFee: 40, platformFee: 5, gst: 0 };
-            const parsedTravelTime = travelTime ? parseInt(travelTime as string, 10) : 15;
+            // Parse per-seller locked windows (guaranteed to be present from the updated checkout flow)
+            const perSellerLockedWindows: Record<string, { formatted: string; minISO: string; maxISO: string; isFallback?: boolean }> = 
+                params.perSellerLockedWindows ? JSON.parse(params.perSellerLockedWindows as string) : {};
 
             const isPrescriptionRequired = requiresPrescription === 'true';
             let initialStatus = 'pending';
@@ -71,20 +72,39 @@ export default function PaymentProcessing() {
                 const quickMedsRevenue = sellerPlatformFee + commissionAmount;
                 // ----------------------------------------
 
-                // Use the locked delivery window from checkout to guarantee identical ETA
-                // If not provided (old clients), recalculate as fallback
+                // Use the per-seller locked delivery window so the ETA matches exactly what was shown
+                // in the checkout screen for this specific seller's distance to the customer.
                 let deliveryWindow;
-                if (params.lockedDeliveryWindowFormatted && params.lockedDeliveryWindowMin && params.lockedDeliveryWindowMax) {
+                const sellerWindow: { formatted: string; minISO: string; maxISO: string; isFallback?: boolean } | undefined = perSellerLockedWindows[sellerId];
+                if (sellerWindow) {
                     deliveryWindow = {
-                        minTime: new Date(params.lockedDeliveryWindowMin as string),
-                        maxTime: new Date(params.lockedDeliveryWindowMax as string),
-                        formatted: params.lockedDeliveryWindowFormatted as string
+                        minTime: new Date(sellerWindow.minISO),
+                        maxTime: new Date(sellerWindow.maxISO),
+                        formatted: sellerWindow.formatted
                     };
                 } else {
-                    deliveryWindow = calculateDeliveryWindow(parsedTravelTime);
+                    // Fallback: recompute from seller location (should not normally happen)
+                    const sellerLoc = sellerItems[0]?.sellerLocation;
+                    let dKm = 10;
+                    if (sellerLoc && parsedAddress?.location) {
+                        const { getDistance } = await import('geolib');
+                        const dMeters = getDistance(
+                            { latitude: parsedAddress.location.latitude, longitude: parsedAddress.location.longitude },
+                            { latitude: sellerLoc.latitude, longitude: sellerLoc.longitude }
+                        );
+                        dKm = dMeters / 1000;
+                    }
+                    deliveryWindow = calculateDeliveryWindow(calculateTravelDuration(dKm));
                 }
 
                 const newOrderRef = doc(ordersRef); // Auto ID
+                // Does THIS seller group have any items that require a prescription?
+                const sellerNeedsPrescription = sellerItems.some((i: any) =>
+                    i.requiresPrescription === true || i.requiresPrescription === 'true'
+                );
+                const sellerInitialStatus = sellerNeedsPrescription
+                    ? (ocrStatus === 'approved' ? 'pending' : 'Pending Verification')
+                    : 'pending';
                 const orderData = {
                     orderId: newOrderRef.id,
                     userId: currentUser.uid,
@@ -92,12 +112,12 @@ export default function PaymentProcessing() {
                     pharmacyName: sellerItems[0]?.pharmacyName || 'QuickMeds Pharmacy',
                     pharmacyAddress: sellerItems[0]?.pharmacyAddress || '',
                     deliveryPartnerId: null,
-                    status: initialStatus,
+                    status: sellerInitialStatus,
                     statusHistory: [
-                        { status: initialStatus, timestamp: new Date(), message: isPrescriptionRequired ? 'Order placed. Pending prescription verification by pharmacist.' : 'Order has been placed successfully.' }
+                        { status: sellerInitialStatus, timestamp: new Date(), message: sellerNeedsPrescription ? 'Order placed. Pending prescription verification by pharmacist.' : 'Order has been placed successfully.' }
                     ],
-                    prescriptionUrl: isPrescriptionRequired ? prescriptionUrl : null,
-                    requiresPrescription: isPrescriptionRequired,
+                    prescriptionUrl: sellerNeedsPrescription ? prescriptionUrl : null,
+                    requiresPrescription: sellerNeedsPrescription,
                     items: sellerItems.map((item: any) => ({
                         medicineId: item.id || item.medicineId || item.productid,
                         name: item.name,
@@ -116,6 +136,7 @@ export default function PaymentProcessing() {
                     updatedAt: new Date(),
                     estimatedDelivery: deliveryWindow.maxTime, // Store the max time for countdown/comparison
                     deliveryWindow: deliveryWindow, // Store full window object
+                    etaAdjustedDueToTraffic: sellerWindow ? !!sellerWindow.isFallback : false,
                     breakdown: {
                         itemTotal: sellerItemTotal,
                         gst: sellerGST,
@@ -132,23 +153,31 @@ export default function PaymentProcessing() {
 
                 batch.set(newOrderRef, orderData);
 
-                // Add to Prescriptions Collection if required
+                // Add to Prescriptions Collection if required — only include medicines FROM THIS
+                // SELLER that actually require a prescription (not all cart items).
                 if (isPrescriptionRequired && prescriptionUrl) {
-                    const rxRef = doc(collection(db, 'prescriptions'));
-                    batch.set(rxRef, {
-                        orderId: newOrderRef.id,
-                        userId: currentUser.uid,
-                        imageUrl: prescriptionUrl,
-                        status: ocrStatus === 'approved' ? 'Approved' : 'Pending Review',
-                        ocrConfidence: Number(ocrConfidence || 0),
-                        ocrText: ocrText as string || '',
-                        ocrMedicinesFound: params.ocrMedicinesFound ? JSON.parse(params.ocrMedicinesFound as string) : [],
-                        ocrDoctorName: params.ocrDoctorName as string || '',
-                        ocrDate: params.ocrDate as string || '',
-                        cartMedicines: params.cartMedicines ? JSON.parse(params.cartMedicines as string) : [],
-                        createdAt: new Date(),
-                        medicines: sellerItems.map((i: any) => i.name)
-                    });
+                    const rxItems = sellerItems.filter((i: any) => 
+                        i.requiresPrescription === true || i.requiresPrescription === 'true'
+                    );
+                    // Only create a prescription record if at least one item in this group requires it
+                    if (rxItems.length > 0) {
+                        const rxRef = doc(collection(db, 'prescriptions'));
+                        batch.set(rxRef, {
+                            orderId: newOrderRef.id,
+                            userId: currentUser.uid,
+                            imageUrl: prescriptionUrl,
+                            status: ocrStatus === 'approved' ? 'Approved' : 'Pending Review',
+                            ocrConfidence: Number(ocrConfidence || 0),
+                            ocrText: ocrText as string || '',
+                            ocrMedicinesFound: params.ocrMedicinesFound ? JSON.parse(params.ocrMedicinesFound as string) : [],
+                            ocrDoctorName: params.ocrDoctorName as string || '',
+                            ocrDate: params.ocrDate as string || '',
+                            cartMedicines: params.cartMedicines ? JSON.parse(params.cartMedicines as string) : [],
+                            createdAt: new Date(),
+                            // Only the medicines in this seller group that require prescription
+                            medicines: rxItems.map((i: any) => i.name)
+                        });
+                    }
                 }
 
                 // Delete from Cart
@@ -168,7 +197,7 @@ export default function PaymentProcessing() {
                     '/dashboard/orders'
                 );
 
-                if (isPrescriptionRequired && ocrStatus === 'needs_review') {
+                if (sellerNeedsPrescription && ocrStatus === 'needs_review') {
                     sendAdminNotification(
                         'Prescription',
                         'Prescription Manual Review',

@@ -129,7 +129,7 @@ const CartProductRow = ({ product, onDelete, sendPrice }) => {
           category: product.category,
           name: product.name,
           company: product.company,
-          image: product.imageUrl,
+          imageUrl: product.imageUrl,
           des: product.des,
           mrp: product.mrp,
           packSize: product.packSize,

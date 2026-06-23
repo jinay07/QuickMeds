@@ -10,11 +10,16 @@ import {
     Platform,
     Dimensions,
     ActivityIndicator,
-    KeyboardAvoidingView
+    KeyboardAvoidingView,
+    Modal,
+    Switch
 } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useNavigation } from 'expo-router';
-import { getFirestore, doc, setDoc, addDoc, collection, serverTimestamp, getDoc } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, addDoc, collection, serverTimestamp, getDoc, GeoPoint, getDocs, writeBatch } from 'firebase/firestore';
+import * as Location from 'expo-location';
+import MapView, { Region } from 'react-native-maps';
 import { useAuth } from '@/contexts/AuthContext';
 import BackButton from '@/components/BackButton';
 import { Colors } from '@/constants/Colors';
@@ -50,8 +55,22 @@ export default function AddAddress() {
         type: 'Home', // Home, Work, Other
         city: '',
         state: '',
-        locality: ''
+        locality: '',
+        location: null as { latitude: number; longitude: number } | null,
+        isDefault: false
     });
+
+    const [mapRegion, setMapRegion] = useState<Region | null>(null);
+    const [isMapReady, setIsMapReady] = useState(false);
+    const [isFullScreenMap, setIsFullScreenMap] = useState(!isEditMode);
+    const [locationFetching, setLocationFetching] = useState(false);
+
+    const [searchQuery, setSearchQuery] = useState('');
+    const [isSearching, setIsSearching] = useState(false);
+    const [liveAddressTitle, setLiveAddressTitle] = useState('Selected Location');
+    const [liveAddressSubtitle, setLiveAddressSubtitle] = useState('Drag map to pin location');
+    const [hasConfirmedLocation, setHasConfirmedLocation] = useState(false);
+    const geocodeTimeoutRef = React.useRef<any>(null);
 
     const [loading, setLoading] = useState(false);
     const [fetchingPincode, setFetchingPincode] = useState(false);
@@ -67,10 +86,76 @@ export default function AddAddress() {
                 type: existingData.type || 'Home',
                 city: existingData.city || '',
                 state: existingData.state || '',
-                locality: existingData.locality || ''
+                locality: existingData.locality || '',
+                location: existingData.location 
+                    ? { latitude: existingData.location.latitude, longitude: existingData.location.longitude }
+                    : null,
+                isDefault: existingData.isDefault || false
             });
         }
     }, [isEditMode]);
+
+    useEffect(() => {
+        const initializeLocation = async () => {
+            if (isEditMode && existingData?.location) {
+                setMapRegion({
+                    latitude: existingData.location.latitude,
+                    longitude: existingData.location.longitude,
+                    latitudeDelta: 0.005,
+                    longitudeDelta: 0.005,
+                });
+                return;
+            }
+
+            try {
+                let { status } = await Location.requestForegroundPermissionsAsync();
+                if (status === 'granted') {
+                    let loc = await Location.getCurrentPositionAsync({});
+                    setMapRegion({
+                        latitude: loc.coords.latitude,
+                        longitude: loc.coords.longitude,
+                        latitudeDelta: 0.005,
+                        longitudeDelta: 0.005,
+                    });
+                } else {
+                    // Fallback to a default location (e.g. India center) if denied
+                    setMapRegion({
+                        latitude: 20.5937,
+                        longitude: 78.9629,
+                        latitudeDelta: 10,
+                        longitudeDelta: 10,
+                    });
+                }
+            } catch (e) {
+                console.error("Location init error", e);
+            }
+        };
+        initializeLocation();
+    }, [isEditMode]);
+
+    const handleSearchMap = async () => {
+        if (!searchQuery.trim()) return;
+        setIsSearching(true);
+        try {
+            const geocoded = await Location.geocodeAsync(searchQuery);
+            if (geocoded && geocoded.length > 0) {
+                const firstResult = geocoded[0];
+                setMapRegion(prev => ({
+                    latitude: firstResult.latitude,
+                    longitude: firstResult.longitude,
+                    latitudeDelta: 0.005,
+                    longitudeDelta: 0.005,
+                }));
+            } else {
+                Alert.alert("Location Not Found", "Could not find coordinates for this address.");
+            }
+        } catch (error) {
+            console.error("Geocoding error", error);
+            Alert.alert("Search Error", "An error occurred while searching for the location.");
+        } finally {
+            setIsSearching(false);
+        }
+    };
 
     useEffect(() => {
         if (currentUser && !isEditMode) {
@@ -162,6 +247,25 @@ export default function AddAddress() {
                 updatedAt: serverTimestamp()
             };
 
+            // Convert raw location to Firestore GeoPoint
+            if (formData.location) {
+                addressData.location = new GeoPoint(formData.location.latitude, formData.location.longitude);
+            }
+
+            // If marking as default, unset others first
+            if (formData.isDefault) {
+                const addressesSnap = await getDocs(collection(db, 'customers', currentUser.uid, 'addresses'));
+                const batch = writeBatch(db);
+                let batchUsed = false;
+                addressesSnap.forEach(addrDoc => {
+                    if (addrDoc.data().isDefault) {
+                        batch.update(addrDoc.ref, { isDefault: false });
+                        batchUsed = true;
+                    }
+                });
+                if (batchUsed) await batch.commit();
+            }
+
             if (isEditMode && params.id) {
                 await setDoc(doc(db, 'customers', currentUser.uid, 'addresses', params.id as string), addressData, { merge: true });
             } else {
@@ -204,12 +308,232 @@ export default function AddAddress() {
 
     return (
         <View style={styles.safeArea}>
+            <Modal 
+                visible={isFullScreenMap} 
+                animationType="slide" 
+                transparent={false}
+                onRequestClose={() => {
+                    if (!isEditMode && !hasConfirmedLocation) {
+                        router.back();
+                    } else {
+                        setIsFullScreenMap(false);
+                    }
+                }}
+            >
+                <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
+                    <BlurView intensity={Platform.OS === 'ios' ? 80 : 100} tint="light" style={styles.fullScreenHeaderContainer}>
+                        <View style={styles.fullScreenHeaderTop}>
+                            <View style={{ position: 'absolute', left: 0, zIndex: 1 }}>
+                                <BackButton 
+                                    onPress={() => {
+                                        if (!isEditMode && !hasConfirmedLocation) {
+                                            router.back();
+                                        } else {
+                                            setIsFullScreenMap(false);
+                                        }
+                                    }}
+                                    customStyle={{ marginLeft: 0 }}
+                                />
+                            </View>
+                            <Text style={styles.fullScreenHeaderTitle}>Select Your Location</Text>
+                        </View>
+                        <View style={styles.fullScreenSearchBox}>
+                            <Ionicons name="search" size={20} color="#666" style={{marginRight: 10}} />
+                            <TextInput
+                                style={styles.fullScreenSearchInput}
+                                placeholder="Search for apartment, street name..."
+                                placeholderTextColor="#999"
+                                value={searchQuery}
+                                onChangeText={setSearchQuery}
+                                onSubmitEditing={handleSearchMap}
+                            />
+                            {isSearching ? (
+                                <ActivityIndicator size="small" color={Colors.light.primary} />
+                            ) : null}
+                        </View>
+                    </BlurView>
+                    <MapView
+                        style={{ flex: 1 }}
+                        initialRegion={mapRegion || undefined}
+                        region={mapRegion || undefined}
+                        onRegionChangeComplete={(region) => {
+                            setFormData(prev => ({
+                                ...prev,
+                                location: {
+                                    latitude: region.latitude,
+                                    longitude: region.longitude
+                                }
+                            }));
+                            setMapRegion(region);
+
+                            // Live Reverse Geocoding
+                            if (geocodeTimeoutRef.current) {
+                                clearTimeout(geocodeTimeoutRef.current);
+                            }
+                            setLiveAddressTitle('Fetching address...');
+                            setLiveAddressSubtitle('');
+                            geocodeTimeoutRef.current = setTimeout(async () => {
+                                try {
+                                    const reverseGeocoded = await Location.reverseGeocodeAsync({
+                                        latitude: region.latitude,
+                                        longitude: region.longitude
+                                    });
+                                    if (reverseGeocoded && reverseGeocoded.length > 0) {
+                                        const place = reverseGeocoded[0];
+                                        const title = place.name || place.street || 'Selected Location';
+                                        const subtitle = [place.city || place.subregion, place.region].filter(Boolean).join(", ");
+                                        setLiveAddressTitle(title);
+                                        setLiveAddressSubtitle(subtitle);
+                                    } else {
+                                        setLiveAddressTitle('Unknown Location');
+                                        setLiveAddressSubtitle('');
+                                    }
+                                } catch (e) {
+                                    setLiveAddressTitle('Unknown Location');
+                                    setLiveAddressSubtitle('');
+                                }
+                            }, 800); // 800ms debounce
+                        }}
+                        showsUserLocation={true}
+                        showsMyLocationButton={true}
+                    />
+                    <View style={styles.centerPinContainer} pointerEvents="none">
+                        <View style={styles.tooltipContainer}>
+                            <Text style={styles.tooltipTitle}>Order will be delivered here</Text>
+                            <Text style={styles.tooltipSubtitle}>Place the pin to your exact location</Text>
+                            <View style={styles.tooltipArrow} />
+                        </View>
+                        <Ionicons name="location" size={44} color="#d32f2f" style={styles.centerPinIcon} />
+                    </View>
+                    <View style={styles.fullScreenMapFooter}>
+                        <View style={styles.liveAddressContainer}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.addressSummaryTitle} numberOfLines={1}>
+                                    {liveAddressTitle}
+                                </Text>
+                                <Text style={styles.addressSummarySubtitle} numberOfLines={1}>
+                                    {liveAddressSubtitle}
+                                </Text>
+                            </View>
+                        </View>
+                        <TouchableOpacity 
+                            style={[styles.saveButton, locationFetching && { opacity: 0.7 }]} 
+                            disabled={locationFetching}
+                            onPress={async () => {
+                                if (mapRegion) {
+                                    setLocationFetching(true);
+                                    try {
+                                        // Reverse geocode using free on-device OS API
+                                        const reverseGeocoded = await Location.reverseGeocodeAsync({
+                                            latitude: mapRegion.latitude,
+                                            longitude: mapRegion.longitude
+                                        });
+
+                                        if (reverseGeocoded && reverseGeocoded.length > 0) {
+                                            const place = reverseGeocoded[0];
+                                            setFormData(prev => ({
+                                                ...prev,
+                                                location: {
+                                                    latitude: mapRegion.latitude,
+                                                    longitude: mapRegion.longitude
+                                                },
+                                                pincode: place.postalCode || prev.pincode,
+                                                city: place.city || place.subregion || prev.city,
+                                                state: place.region || prev.state,
+                                                street: place.street || place.name || prev.street,
+                                                locality: place.district || place.subregion || prev.locality
+                                            }));
+                                        } else {
+                                            // Fallback if geocoding yields no results
+                                            setFormData(prev => ({
+                                                ...prev,
+                                                location: {
+                                                    latitude: mapRegion.latitude,
+                                                    longitude: mapRegion.longitude
+                                                }
+                                            }));
+                                        }
+                                    } catch (e) {
+                                        console.error('Reverse geocode failed', e);
+                                    } finally {
+                                        setLocationFetching(false);
+                                        setHasConfirmedLocation(true);
+                                        setIsFullScreenMap(false);
+                                    }
+                                } else {
+                                    setIsFullScreenMap(false);
+                                }
+                            }}
+                        >
+                            {locationFetching ? (
+                                <ActivityIndicator color="#fff" />
+                            ) : (
+                                <Text style={styles.saveButtonText}>Confirm Location</Text>
+                            )}
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
             <KeyboardAvoidingView
                 behavior="padding"
                 keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
                 style={{ flex: 1 }}
             >
                 <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+
+                    {/* Interactive Map */}
+                    <View style={styles.mapContainer}>
+                        {mapRegion ? (
+                            <View style={styles.mapWrapper}>
+                                <MapView
+                                    style={styles.map}
+                                    initialRegion={mapRegion}
+                                    scrollEnabled={false}
+                                    zoomEnabled={false}
+                                    pitchEnabled={false}
+                                    rotateEnabled={false}
+                                    onRegionChangeComplete={(region) => {
+                                        setFormData(prev => ({
+                                            ...prev,
+                                            location: {
+                                                latitude: region.latitude,
+                                                longitude: region.longitude
+                                            }
+                                        }));
+                                    }}
+                                    showsUserLocation={true}
+                                    showsMyLocationButton={false}
+                                    onMapReady={() => setIsMapReady(true)}
+                                />
+                                {/* Fixed Center Pin */}
+                                <View style={styles.centerPinContainer} pointerEvents="none">
+                                    <Ionicons name="location" size={44} color="#d32f2f" style={styles.centerPinIcon} />
+                                </View>
+                            </View>
+                        ) : (
+                            <View style={[styles.mapWrapper, styles.mapLoading]}>
+                                <ActivityIndicator size="large" color={Colors.light.primary} />
+                                <Text style={{ marginTop: 10, color: '#666' }}>Fetching location map...</Text>
+                            </View>
+                        )}
+                        <View style={styles.addressSummaryCard}>
+                            <Ionicons name="location-outline" size={24} color="#333" style={{marginTop: 4, marginRight: 8}} />
+                            <View style={styles.addressSummaryTextContainer}>
+                                <Text style={styles.addressSummaryTitle} numberOfLines={2}>
+                                    {liveAddressTitle || 'Selected Location'}
+                                </Text>
+                                <Text style={styles.addressSummarySubtitle} numberOfLines={2}>
+                                    {liveAddressSubtitle}
+                                </Text>
+                            </View>
+                            <TouchableOpacity style={styles.changeButton} onPress={() => setIsFullScreenMap(true)}>
+                                <Text style={styles.changeButtonText}>Change</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <View style={styles.dashedDivider} />
+                        <Text style={styles.sectionHeader}>Add address</Text>
+                    </View>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Deliver To*</Text>
@@ -314,6 +638,19 @@ export default function AddAddress() {
                                 </TouchableOpacity>
                             ))}
                         </View>
+                    </View>
+
+                    <View style={[styles.inputGroup, styles.switchContainer]}>
+                        <View>
+                            <Text style={styles.label}>Set as Default</Text>
+                            <Text style={styles.helperTextSwitch}>Make this your default delivery address</Text>
+                        </View>
+                        <Switch
+                            value={formData.isDefault}
+                            onValueChange={(val) => setFormData({ ...formData, isDefault: val })}
+                            trackColor={{ false: '#767577', true: Colors.light.primary + '80' }}
+                            thumbColor={formData.isDefault ? Colors.light.primary : '#f4f3f4'}
+                        />
                     </View>
 
                 </ScrollView>
@@ -452,5 +789,226 @@ const styles = StyleSheet.create({
         color: '#fff',
         fontSize: normalize(17),
         fontWeight: 'bold'
+    },
+    mapContainer: {
+        marginBottom: normalize(24),
+    },
+    mapWrapper: {
+        height: normalize(220),
+        borderRadius: 12,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: '#e0e0e0',
+        backgroundColor: '#f9f9f9',
+        justifyContent: 'center',
+        alignItems: 'center'
+    },
+    map: {
+        ...StyleSheet.absoluteFillObject,
+    },
+    mapLoading: {
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    centerPinContainer: {
+        position: 'absolute',
+        top: '50%',
+        left: '50%',
+        marginTop: -38, // Shift up by half pin height so bottom touches center
+        marginLeft: -22,
+        zIndex: 2
+    },
+    centerPinIcon: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 3,
+        elevation: 5,
+    },
+    mapHelperText: {
+        fontSize: normalize(13),
+        color: '#666',
+        marginTop: 8,
+        textAlign: 'center',
+        fontStyle: 'italic'
+    },
+    expandButton: {
+        position: 'absolute',
+        top: 10,
+        right: 10,
+        backgroundColor: 'rgba(255,255,255,0.9)',
+        borderRadius: 20,
+        padding: 8,
+        zIndex: 5,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.2,
+        shadowRadius: 2,
+        elevation: 3
+    },
+    fullScreenMapFooter: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: '#fff',
+        padding: spacing.md,
+        paddingBottom: Platform.OS === 'ios' ? spacing.xl : spacing.md,
+        borderTopWidth: 1,
+        borderTopColor: '#eee',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 10
+    },
+    switchContainer: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    helperTextSwitch: {
+        fontSize: normalize(14),
+        color: '#999',
+        marginTop: 4,
+    },
+    fullScreenHeaderContainer: {
+        backgroundColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.7)' : '#fff',
+        paddingTop: Platform.OS === 'ios' ? 50 : 40,
+        paddingBottom: 15,
+        paddingHorizontal: 16,
+        zIndex: 10,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 3,
+        elevation: 4
+    },
+    fullScreenHeaderTop: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 15,
+        height: 40
+    },
+    fullScreenHeaderTitle: {
+        fontSize: normalize(18),
+        fontWeight: 'bold',
+        color: '#1D9C93'
+    },
+    fullScreenSearchBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#fff',
+        borderWidth: 1,
+        borderColor: '#ddd',
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        height: 48,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 2,
+        elevation: 1
+    },
+    fullScreenSearchInput: {
+        flex: 1,
+        fontSize: normalize(15),
+        color: '#333'
+    },
+    liveAddressContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 10,
+        paddingHorizontal: 5
+    },
+    liveAddressText: {
+        flex: 1,
+        fontSize: normalize(15),
+        color: '#333',
+        fontWeight: '500'
+    },
+    tooltipContainer: {
+        position: 'absolute',
+        top: -65,
+        alignSelf: 'center',
+        backgroundColor: '#1C1C2A',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 8,
+        alignItems: 'center',
+        width: 240,
+        zIndex: 10,
+    },
+    tooltipTitle: {
+        color: '#fff',
+        fontSize: normalize(14),
+        fontWeight: 'bold',
+        marginBottom: 2,
+        textAlign: 'center',
+    },
+    tooltipSubtitle: {
+        color: '#ccc',
+        fontSize: normalize(12),
+        textAlign: 'center',
+    },
+    tooltipArrow: {
+        position: 'absolute',
+        bottom: -8,
+        alignSelf: 'center',
+        borderLeftWidth: 8,
+        borderRightWidth: 8,
+        borderTopWidth: 8,
+        borderLeftColor: 'transparent',
+        borderRightColor: 'transparent',
+        borderTopColor: '#1C1C2A',
+    },
+    addressSummaryCard: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        paddingVertical: 16,
+        paddingHorizontal: 4,
+    },
+    addressSummaryTextContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        marginRight: 10,
+    },
+    addressSummaryTitle: {
+        fontSize: normalize(16),
+        fontWeight: 'bold',
+        color: '#222',
+        marginBottom: 4,
+    },
+    addressSummarySubtitle: {
+        fontSize: normalize(13),
+        color: '#666',
+        lineHeight: 18,
+    },
+    changeButton: {
+        borderWidth: 1,
+        borderColor: '#E91E63', // pink color matching screenshot
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 6,
+        alignSelf: 'center',
+    },
+    changeButtonText: {
+        color: '#E91E63',
+        fontSize: normalize(13),
+        fontWeight: '600',
+    },
+    dashedDivider: {
+        borderBottomWidth: 1,
+        borderBottomColor: '#ddd',
+        borderStyle: 'dashed',
+        marginVertical: 10,
+    },
+    sectionHeader: {
+        fontSize: normalize(16),
+        fontWeight: 'bold',
+        color: '#111',
+        marginTop: 10,
+        marginBottom: 5,
     }
 });

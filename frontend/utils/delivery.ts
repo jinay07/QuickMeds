@@ -29,7 +29,7 @@ export const calculateDeliveryWindow = (travelDurationMinutes: number) => {
     return {
         minTime,
         maxTime,
-        formatted: `${formatTime(minTime)} - ${formatTime(maxTime)}`
+        formatted: `${formatTime(minTime)} - ${formatTime(maxTime)} (${travelDurationMinutes} mins)`
     };
 };
 

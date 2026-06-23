@@ -202,9 +202,16 @@ export default function OrderDetails() {
                     </View>
                 )}
                 {order.deliveryWindow && order.status !== 'Delivered' && order.status !== 'Cancelled' && (
-                    <Text style={styles.etaText}>
-                        Estimated Delivery: {order.deliveryWindow.formatted}
-                    </Text>
+                    <View>
+                        <Text style={styles.etaText || { marginTop: 5, fontSize: 14, fontWeight: '500', color: '#444' }}>
+                            Estimated Delivery: {order.deliveryWindow.formatted}
+                        </Text>
+                        {order.etaAdjustedDueToTraffic && (
+                            <Text style={{ fontSize: 12, color: '#f57c00', marginTop: 2 }}>
+                                ETA adjusted due to traffic conditions
+                            </Text>
+                        )}
+                    </View>
                 )}
             </View>
 

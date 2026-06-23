@@ -125,9 +125,12 @@ const SearchHeader = ({ showBackButton = false, title }) => {
     const estimatedDelivery = data.estimatedDelivery?.toDate ? data.estimatedDelivery.toDate().getTime() :
         (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : createdAt + 900000);
     
-    const elapsed = now - createdAt;
+    let displayEta = '';
+    const elapsed = Math.max(0, now - createdAt);
     const totalDuration = Math.max(60000, estimatedDelivery - createdAt);
+    const fractionRemaining = Math.max(0, 1 - (elapsed / totalDuration));
 
+    // Compute original display status
     let displayStatus = data.status;
     if (data.status !== 'Delivered' && data.status !== 'Cancelled') {
         if (elapsed >= totalDuration) displayStatus = 'Delivered';
@@ -138,12 +141,24 @@ const SearchHeader = ({ showBackButton = false, title }) => {
         else displayStatus = 'Order Placed';
     }
 
-    let displayEta = '';
-    // Compute minutes remaining from now until estimatedDelivery (maxTime)
     const remainingMs = Math.max(0, estimatedDelivery - now);
     const remainingMins = Math.ceil(remainingMs / 60000);
+
     if (displayStatus === 'Delivered') {
         displayEta = 'Delivered!';
+    } else if (data.deliveryWindow && data.deliveryWindow.formatted) {
+        const timeRangeOnly = data.deliveryWindow.formatted.split(' (')[0]; 
+        const match = data.deliveryWindow.formatted.match(/\((\d+) mins\)/);
+        const originalMins = match ? parseInt(match[1], 10) : 0;
+        
+        // Scale original mins by the fraction so it ticks down over the full duration
+        const currentMins = match ? Math.ceil(originalMins * fractionRemaining) : remainingMins;
+
+        if (currentMins <= 0) {
+            displayEta = 'Arriving now';
+        } else {
+            displayEta = `${timeRangeOnly} (${currentMins} mins)`;
+        }
     } else if (remainingMins <= 0) {
         displayEta = 'Arriving now';
     } else if (remainingMins === 1) {
@@ -361,9 +376,8 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                           </View>
                         ) : (
                           <>
-                            {/* Mini stepper */}
                             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                              {STATUSES.slice(0, -1).map((s, i) => {
+                              {STATUSES.map((s, i) => {
                                 const done = activeIdx > i;
                                 const active = activeIdx === i;
                                 return (
@@ -375,7 +389,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
                                       borderWidth: active ? 2 : 0,
                                       borderColor: active ? '#bbf7d0' : 'transparent'
                                     }} />
-                                    {i < STATUSES.length - 2 && (
+                                    {i < STATUSES.length - 1 && (
                                       <View style={{ flex: 1, height: 2, backgroundColor: done ? '#059669' : '#d1d5db', marginHorizontal: 3 }} />
                                     )}
                                   </React.Fragment>

@@ -52,7 +52,12 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyDIvtpo9u1385BXtFRPlqYFp1qx1wi-6j8"
+        }
+      }
     },
     "web": {
       "bundler": "metro",
