@@ -105,6 +105,10 @@ export default function PaymentProcessing() {
                 const sellerInitialStatus = sellerNeedsPrescription
                     ? (ocrStatus === 'approved' ? 'pending' : 'Pending Verification')
                     : 'pending';
+                    
+                // Generate a random 4-digit PIN for Delivery
+                const deliveryPin = Math.floor(1000 + Math.random() * 9000).toString();
+
                 const orderData = {
                     orderId: newOrderRef.id,
                     userId: currentUser.uid,
@@ -131,6 +135,7 @@ export default function PaymentProcessing() {
                     paymentMethod: paymentMethod || 'Cash on Delivery',
                     paymentStatus: paymentMethod === 'Cash on Delivery' ? 'pending' : 'completed',
                     deliveryAddress: parsedAddress,
+                    deliveryPin: deliveryPin,
                     isDeleted: false,
                     createdAt: new Date(),
                     updatedAt: new Date(),

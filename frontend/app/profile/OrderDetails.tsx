@@ -1,5 +1,6 @@
-import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity, Platform, Dimensions } from 'react-native';
 import React, { useEffect, useState } from 'react';
+import MapView, { Marker } from 'react-native-maps';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Colors } from '@/constants/Colors';
 import BackButton from '@/components/BackButton';
@@ -27,6 +28,7 @@ export default function OrderDetails() {
         orderData && typeof orderData === 'string' ? JSON.parse(orderData) : null
     );
     const [showTaxBreakdown, setShowTaxBreakdown] = useState(false);
+    const [partnerInfo, setPartnerInfo] = useState<any>(null);
 
     useEffect(() => {
         navigation.setOptions({
@@ -126,6 +128,18 @@ export default function OrderDetails() {
                         });
                     });
                 }
+
+                // Dynamically fetch Delivery Partner info if assigned
+                if (data.deliveryPartnerId) {
+                    import('firebase/firestore').then(({ getDoc, doc }) => {
+                        getDoc(doc(db, 'deliveryPartners', data.deliveryPartnerId)).then(partnerDoc => {
+                            if (partnerDoc.exists()) {
+                                setPartnerInfo(partnerDoc.data());
+                            }
+                        });
+                    });
+                }
+
             } else {
                 // Handle case where doc doesn't exist (deleted?)
                 console.log("Order document does not exist");
@@ -246,6 +260,69 @@ export default function OrderDetails() {
                     })}
                 </View>
             </View>
+
+            {/* Delivery Partner & PIN Section */}
+            {order.deliveryPin && order.status !== 'Delivered' && order.status !== 'Cancelled' && (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Delivery Security</Text>
+                    <View style={styles.pinContainer}>
+                        <Text style={styles.pinLabel}>Delivery PIN</Text>
+                        <Text style={styles.pinValue}>{order.deliveryPin}</Text>
+                        <Text style={styles.pinHelpText}>Share this PIN with the delivery partner upon arrival</Text>
+                    </View>
+                </View>
+            )}
+
+            {order.deliveryPartnerId && partnerInfo && (
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Your Delivery Partner</Text>
+                    <View style={styles.partnerCard}>
+                        <View style={styles.partnerAvatar}>
+                            <Ionicons name="person" size={24} color={Colors.light.primary} />
+                        </View>
+                        <View style={styles.partnerDetails}>
+                            <Text style={styles.partnerName}>{partnerInfo.name}</Text>
+                            <Text style={styles.partnerVehicle}>{partnerInfo.vehicleType} • {partnerInfo.vehicleNumber}</Text>
+                            <View style={styles.partnerRating}>
+                                <Ionicons name="star" size={14} color="#FF9800" />
+                                <Text style={styles.partnerRatingText}>{partnerInfo.averageRating?.toFixed(1) || 'New'}</Text>
+                            </View>
+                        </View>
+                        <TouchableOpacity style={styles.callButton} onPress={() => {/* Call functionality */}}>
+                            <Ionicons name="call" size={20} color="#fff" />
+                        </TouchableOpacity>
+                    </View>
+                    
+                    {/* Live Tracking Map */}
+                    {partnerInfo.location && (
+                        <View style={styles.mapContainer}>
+                            <MapView
+                                style={styles.map}
+                                initialRegion={{
+                                    latitude: partnerInfo.location.latitude,
+                                    longitude: partnerInfo.location.longitude,
+                                    latitudeDelta: 0.05,
+                                    longitudeDelta: 0.05,
+                                }}
+                            >
+                                <Marker
+                                    coordinate={{
+                                        latitude: partnerInfo.location.latitude,
+                                        longitude: partnerInfo.location.longitude,
+                                    }}
+                                    title="Delivery Partner"
+                                    description={partnerInfo.name}
+                                >
+                                    <View style={styles.markerContainer}>
+                                        <Ionicons name="bicycle" size={24} color={Colors.light.primary} />
+                                    </View>
+                                </Marker>
+                                {/* Target customer location could go here if we want a full line */}
+                            </MapView>
+                        </View>
+                    )}
+                </View>
+            )}
 
             {/* Items */}
             <View style={styles.section}>
@@ -408,12 +485,111 @@ const styles = StyleSheet.create({
     },
     circle: {
         width: 20,
-        height: 20,
-        borderRadius: 10,
-        backgroundColor: '#ddd',
+        borderWidth: 1,
+        borderColor: '#eee',
+        borderRadius: 8,
+        justifyContent: 'center',
+        alignItems: 'center'
+    },
+    pinContainer: {
+        backgroundColor: '#f0fdf4',
+        borderWidth: 1,
+        borderColor: '#bbf7d0',
+        borderRadius: 12,
+        padding: 16,
+        alignItems: 'center',
+    },
+    pinLabel: {
+        fontSize: 14,
+        color: '#166534',
+        marginBottom: 8,
+        fontWeight: '600'
+    },
+    pinValue: {
+        fontSize: 32,
+        fontWeight: 'bold',
+        color: '#15803d',
+        letterSpacing: 8,
+    },
+    pinHelpText: {
+        fontSize: 12,
+        color: '#166534',
+        marginTop: 8,
+        opacity: 0.8
+    },
+    partnerCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#f8fafc',
+        padding: 16,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#e2e8f0'
+    },
+    partnerAvatar: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: '#e0e7ff',
         justifyContent: 'center',
         alignItems: 'center',
-        zIndex: 1
+        marginRight: 16
+    },
+    partnerDetails: {
+        flex: 1
+    },
+    partnerName: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#1e293b'
+    },
+    partnerVehicle: {
+        fontSize: 13,
+        color: '#64748b',
+        marginTop: 2
+    },
+    partnerRating: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 4
+    },
+    partnerRatingText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#f59e0b',
+        marginLeft: 4
+    },
+    callButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: Colors.light.primary,
+        justifyContent: 'center',
+        alignItems: 'center'
+    },
+    mapContainer: {
+        height: 200,
+        marginTop: 16,
+        borderRadius: 12,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: '#e2e8f0'
+    },
+    map: {
+        width: '100%',
+        height: '100%'
+    },
+    markerContainer: {
+        backgroundColor: '#fff',
+        padding: 4,
+        borderRadius: 20,
+        borderWidth: 2,
+        borderColor: Colors.light.primary,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+        elevation: 5,
     },
     circleActive: {
         backgroundColor: Colors.light.primary
