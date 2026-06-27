@@ -5,41 +5,38 @@ import { useRouter } from 'expo-router';
 import BackButton from './BackButton';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../services/firebase';
-import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const SearchHeader = ({ showBackButton = false, title }) => {
   const [cartCount, setCartCount] = useState(3); // Dynamic cart count
-  const [headerPadding, setHeaderPadding] = useState(Platform.OS === 'ios' ? 70 : 0);
-
   const router = useRouter();
-
-  useEffect(() => {
-    if (Platform.OS === 'android') {
-      const padding = StatusBar.currentHeight ? StatusBar.currentHeight + 5 : 0;
-      setHeaderPadding(padding);
-    }
-  }, []);
 
   const { currentUser } = useAuth();
   const [defaultAddress, setDefaultAddress] = useState(null);
 
   useEffect(() => {
-    if (currentUser) {
-      fetchAddress();
-    }
-  }, [currentUser]);
-
-  const fetchAddress = async () => {
-    try {
-      const addressSnap = await getDocs(collection(db, 'customers', currentUser.uid, 'addresses'));
-      if (!addressSnap.empty) {
-          setDefaultAddress(addressSnap.docs[0].data());
+    if (!currentUser) return;
+    
+    const addressRef = collection(db, 'customers', currentUser.uid, 'addresses');
+    const unsubscribeAddress = onSnapshot(addressRef, (snapshot) => {
+      if (!snapshot.empty) {
+        const defaultDoc = snapshot.docs.find(doc => doc.data().isDefault);
+        if (defaultDoc) {
+          setDefaultAddress(defaultDoc.data());
+        } else {
+          setDefaultAddress(snapshot.docs[0].data());
+        }
+      } else {
+        setDefaultAddress(null);
       }
-    } catch(e) {
-      console.log('Error fetching address for header:', e);
-    }
-  };
+    }, (error) => {
+      console.log('Error fetching address for header:', error);
+    });
+    
+    return () => unsubscribeAddress();
+  }, [currentUser]);
 
   const [activeOrders, setActiveOrders] = useState([]);
   const [trackingModalVisible, setTrackingModalVisible] = useState(false);
@@ -190,8 +187,9 @@ const SearchHeader = ({ showBackButton = false, title }) => {
   }
 
   return (
-    <View style={styles.header}>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingTop: headerPadding, marginRight: 17 }} >
+    <SafeAreaView edges={['top']} style={{ backgroundColor: '#ffffff' }}>
+      <View style={styles.header}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginRight: 17 }} >
         {showBackButton ? (
           <BackButton customStyle={styles.headerBackButton} />
         ) : null}
@@ -208,7 +206,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
               <Ionicons name="location-sharp" size={24} color={Colors.light.primary} style={{ marginRight: 8 }} />
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={{ fontSize: 16, fontWeight: '800', color: '#1c1c1c' }}>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: '#1c1c1c', flexShrink: 1 }} numberOfLines={1}>
                     {defaultAddress ? (defaultAddress.type || 'Home').toUpperCase() : 'SELECT LOCATION'}
                   </Text>
                   <Ionicons name="chevron-down" size={16} color={Colors.light.primary} style={{ marginLeft: 4, marginTop: 1 }} />
@@ -222,7 +220,7 @@ const SearchHeader = ({ showBackButton = false, title }) => {
             </TouchableOpacity>
 
             {/* Quick Delivery ETA Badge */}
-            <Animated.View style={{ transform: [{ scale: pulseAnim }], flexShrink: 1, maxWidth: '60%', marginLeft: 8 }}>
+            <Animated.View style={{ transform: [{ scale: pulseAnim }], flexShrink: 1, maxWidth: '55%', marginLeft: 8 }}>
              <TouchableOpacity 
                  activeOpacity={0.7}
                  onPress={() => {
@@ -410,13 +408,14 @@ const SearchHeader = ({ showBackButton = false, title }) => {
       </Modal>
 
     </View>
+    </SafeAreaView>
   )
 }
 
 export default SearchHeader;
 const styles = StyleSheet.create({
   header: {
-    paddingTop: StatusBar.currentHeight,
+    paddingTop: 15,
     borderStyle: 'solid',
     backgroundColor: '#ffffff',
     paddingBottom: 10

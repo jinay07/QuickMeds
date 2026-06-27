@@ -9,7 +9,7 @@ import {
   signInWithCredential,
   User
 } from 'firebase/auth';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../services/firebase';
 
 export interface AuthContextType {
@@ -165,29 +165,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let unsubSnapshot: any = null;
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!isMounted) return;
+
+      if (unsubSnapshot) {
+        unsubSnapshot();
+        unsubSnapshot = null;
+      }
 
       setCurrentUser(user);
       if (user) {
         try {
           const docRef = doc(db, "customers", user.uid);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            setUserData(docSnap.data());
-          }
+          
+          let isInitialLoad = true;
+          unsubSnapshot = onSnapshot(docRef, (docSnap) => {
+            if (docSnap.exists()) {
+              setUserData(docSnap.data());
+            } else {
+              setUserData(null);
+            }
+            if (isInitialLoad) {
+              setLoading(false);
+              isInitialLoad = false;
+            }
+          });
+
         } catch (err) {
-          console.error("Error getting user data", err);
+          console.error("Error setting up snapshot", err);
+          setLoading(false);
         }
       } else {
         setUserData(null);
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => {
       isMounted = false;
+      if (unsubSnapshot) unsubSnapshot();
       unsubscribe();
     };
   }, []);

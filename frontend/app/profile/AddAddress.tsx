@@ -12,7 +12,8 @@ import {
     ActivityIndicator,
     KeyboardAvoidingView,
     Modal,
-    Switch
+    Switch,
+    StatusBar
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -110,13 +111,24 @@ export default function AddAddress() {
             try {
                 let { status } = await Location.requestForegroundPermissionsAsync();
                 if (status === 'granted') {
-                    let loc = await Location.getCurrentPositionAsync({});
-                    setMapRegion({
-                        latitude: loc.coords.latitude,
-                        longitude: loc.coords.longitude,
-                        latitudeDelta: 0.005,
-                        longitudeDelta: 0.005,
-                    });
+                    try {
+                        let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+                        setMapRegion({
+                            latitude: loc.coords.latitude,
+                            longitude: loc.coords.longitude,
+                            latitudeDelta: 0.005,
+                            longitudeDelta: 0.005,
+                        });
+                    } catch (locationError) {
+                        console.warn("Location services might be disabled:", locationError);
+                        // Fallback to a default location (e.g. India center) if failed
+                        setMapRegion({
+                            latitude: 20.5937,
+                            longitude: 78.9629,
+                            latitudeDelta: 10,
+                            longitudeDelta: 10,
+                        });
+                    }
                 } else {
                     // Fallback to a default location (e.g. India center) if denied
                     setMapRegion({
@@ -312,6 +324,7 @@ export default function AddAddress() {
                 visible={isFullScreenMap} 
                 animationType="slide" 
                 transparent={false}
+                statusBarTranslucent={true}
                 onRequestClose={() => {
                     if (!isEditMode && !hasConfirmedLocation) {
                         router.back();
@@ -321,37 +334,71 @@ export default function AddAddress() {
                 }}
             >
                 <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
-                    <BlurView intensity={Platform.OS === 'ios' ? 80 : 100} tint="light" style={styles.fullScreenHeaderContainer}>
-                        <View style={styles.fullScreenHeaderTop}>
-                            <View style={{ position: 'absolute', left: 0, zIndex: 1 }}>
-                                <BackButton 
-                                    onPress={() => {
-                                        if (!isEditMode && !hasConfirmedLocation) {
-                                            router.back();
-                                        } else {
-                                            setIsFullScreenMap(false);
-                                        }
-                                    }}
-                                    customStyle={{ marginLeft: 0 }}
-                                />
+                    {Platform.OS === 'ios' ? (
+                        <BlurView intensity={80} tint="light" style={styles.fullScreenHeaderContainer}>
+                            <View style={styles.fullScreenHeaderTop}>
+                                <View style={{ position: 'absolute', left: 0, zIndex: 1, height: '100%', justifyContent: 'center' }}>
+                                    <BackButton 
+                                        onPress={() => {
+                                            if (!isEditMode && !hasConfirmedLocation) {
+                                                router.back();
+                                            } else {
+                                                setIsFullScreenMap(false);
+                                            }
+                                        }}
+                                        customStyle={{ marginLeft: 0 }}
+                                    />
+                                </View>
+                                <Text style={styles.fullScreenHeaderTitle}>Select Your Location</Text>
                             </View>
-                            <Text style={styles.fullScreenHeaderTitle}>Select Your Location</Text>
+                            <View style={styles.fullScreenSearchBox}>
+                                <Ionicons name="search" size={20} color="#666" style={{marginRight: 10}} />
+                                <TextInput
+                                    style={styles.fullScreenSearchInput}
+                                    placeholder="Search for apartment, street name..."
+                                    placeholderTextColor="#999"
+                                    value={searchQuery}
+                                    onChangeText={setSearchQuery}
+                                    onSubmitEditing={handleSearchMap}
+                                />
+                                {isSearching ? (
+                                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                                ) : null}
+                            </View>
+                        </BlurView>
+                    ) : (
+                        <View style={[styles.fullScreenHeaderContainer, { paddingTop: StatusBar.currentHeight ? StatusBar.currentHeight + 10 : 40, elevation: 4 }]}>
+                            <View style={styles.fullScreenHeaderTop}>
+                                <View style={{ position: 'absolute', left: 0, zIndex: 1, height: '100%', justifyContent: 'center' }}>
+                                    <BackButton 
+                                        onPress={() => {
+                                            if (!isEditMode && !hasConfirmedLocation) {
+                                                router.back();
+                                            } else {
+                                                setIsFullScreenMap(false);
+                                            }
+                                        }}
+                                        customStyle={{ marginLeft: 0 }}
+                                    />
+                                </View>
+                                <Text style={styles.fullScreenHeaderTitle}>Select Your Location</Text>
+                            </View>
+                            <View style={styles.fullScreenSearchBox}>
+                                <Ionicons name="search" size={20} color="#666" style={{marginRight: 10}} />
+                                <TextInput
+                                    style={styles.fullScreenSearchInput}
+                                    placeholder="Search for apartment, street name..."
+                                    placeholderTextColor="#999"
+                                    value={searchQuery}
+                                    onChangeText={setSearchQuery}
+                                    onSubmitEditing={handleSearchMap}
+                                />
+                                {isSearching ? (
+                                    <ActivityIndicator size="small" color={Colors.light.primary} />
+                                ) : null}
+                            </View>
                         </View>
-                        <View style={styles.fullScreenSearchBox}>
-                            <Ionicons name="search" size={20} color="#666" style={{marginRight: 10}} />
-                            <TextInput
-                                style={styles.fullScreenSearchInput}
-                                placeholder="Search for apartment, street name..."
-                                placeholderTextColor="#999"
-                                value={searchQuery}
-                                onChangeText={setSearchQuery}
-                                onSubmitEditing={handleSearchMap}
-                            />
-                            {isSearching ? (
-                                <ActivityIndicator size="small" color={Colors.light.primary} />
-                            ) : null}
-                        </View>
-                    </BlurView>
+                    )}
                     <MapView
                         style={{ flex: 1 }}
                         initialRegion={mapRegion || undefined}
@@ -655,7 +702,7 @@ export default function AddAddress() {
 
                 </ScrollView>
 
-                <View style={styles.footer}>
+                <SafeAreaView edges={['bottom']} style={styles.footer}>
                     <TouchableOpacity
                         style={[styles.saveButton, loading && { opacity: 0.7 }]}
                         onPress={handleSave}
@@ -667,7 +714,7 @@ export default function AddAddress() {
                             <Text style={styles.saveButtonText}>Save</Text>
                         )}
                     </TouchableOpacity>
-                </View>
+                </SafeAreaView>
             </KeyboardAvoidingView>
         </View>
     );
@@ -773,7 +820,9 @@ const styles = StyleSheet.create({
         fontWeight: '600'
     },
     footer: {
-        padding: spacing.md,
+        paddingTop: spacing.md,
+        paddingHorizontal: spacing.md,
+        paddingBottom: 0,
         borderTopWidth: 1,
         borderTopColor: '#f0f0f0',
         backgroundColor: '#fff'

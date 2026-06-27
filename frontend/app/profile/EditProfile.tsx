@@ -10,7 +10,8 @@ import {
   Platform,
   Dimensions,
   KeyboardAvoidingView,
-  Keyboard
+  Keyboard,
+  ActivityIndicator
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useNavigation } from 'expo-router';
@@ -44,6 +45,7 @@ export default function EditProfileScreen() {
   const [nameError, setNameError] = useState('');
   const [emailError, setEmailError] = useState('');
   const [mobileError, setMobileError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const nameInputRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export default function EditProfileScreen() {
       if (docSnap.exists()) {
         const data = docSnap.data();
         setName(data.name || '');
-        setEmail(data.email || '');
+        setEmail(data.email || currentUser?.email || '');
         setMobile(data.mobile || '');
         setHasInitialMobile(!!data.mobile);
 
@@ -178,13 +180,20 @@ export default function EditProfileScreen() {
       return acc;
     }, {});
 
-    await setDoc(docRef, updateData, { merge: true });
-
-    Alert.alert(
-      "Success",
-      "Changes are done",
-      [{ text: "OK", onPress: () => router.back() }]
-    );
+    setIsSaving(true);
+    
+    try {
+      await setDoc(docRef, updateData, { merge: true });
+      Alert.alert(
+        "Success",
+        "Changes are done",
+        [{ text: "OK", onPress: () => router.back() }]
+      );
+    } catch (error) {
+      Alert.alert('Error', 'Failed to save changes. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -259,8 +268,16 @@ export default function EditProfileScreen() {
             }
           ]}
         >
-          <TouchableOpacity style={styles.saveButton} onPress={saveChanges}>
-            <Text style={styles.saveButtonText}>Save</Text>
+          <TouchableOpacity 
+            style={[styles.saveButton, isSaving && { opacity: 0.7 }]} 
+            onPress={saveChanges}
+            disabled={isSaving}
+          >
+            {isSaving ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.saveButtonText}>Save</Text>
+            )}
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>

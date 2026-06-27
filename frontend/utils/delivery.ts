@@ -9,19 +9,19 @@ export const formatTime = (date: Date): string => {
 };
 
 /**
- * Calculates a realistic delivery window based on travel duration.
+ * Calculates a realistic delivery window based on total duration.
  * Formula:
- * Start = Now + Processing (3m) + TravelTime
+ * Start = Now + TotalMinutes
  * End = Start + Variance (5m)
  * 
- * @param travelDurationMinutes - Estimated travel time in minutes
+ * @param totalMinutes - Estimated total time from now until delivery in minutes
  * @returns Object containing formatted start/end times and raw timestamps
  */
-export const calculateDeliveryWindow = (travelDurationMinutes: number) => {
+export const calculateDeliveryWindow = (totalMinutes: number) => {
     const now = new Date();
 
-    // Earliest Delivery = Current Time + Processing + Travel
-    const minTime = new Date(now.getTime() + (PROCESSING_BUFFER_MIN + travelDurationMinutes) * 60000);
+    // Earliest Delivery = Current Time + Total Minutes
+    const minTime = new Date(now.getTime() + totalMinutes * 60000);
 
     // Latest Delivery = Earliest + Variance
     const maxTime = new Date(minTime.getTime() + VARIANCE_BUFFER_MIN * 60000);
@@ -29,18 +29,24 @@ export const calculateDeliveryWindow = (travelDurationMinutes: number) => {
     return {
         minTime,
         maxTime,
-        formatted: `${formatTime(minTime)} - ${formatTime(maxTime)} (${travelDurationMinutes} mins)`
+        formatted: `${formatTime(minTime)} - ${formatTime(maxTime)} (${totalMinutes} mins)`
     };
 };
 
 /**
- * Calculates travel duration based on distance and average speed (30km/h common for delivery bikes).
+ * Calculates total delivery duration using a dynamic Q-commerce style formula (like Swiggy/Zepto).
+ * Formula: Prep time (3 mins) + Travel time (4 mins per km) + Traffic Buffer (2 mins)
  * @param distanceKm 
- * @param speedKmH 
- * @returns minutes
+ * @param speedKmH - retained for backwards compatibility but not strictly used in this formula
+ * @returns total minutes
  */
 export const calculateTravelDuration = (distanceKm: number, speedKmH: number = 30): number => {
     if (!distanceKm || distanceKm < 0) return 15; // Fallback default
-    const hours = distanceKm / speedKmH;
-    return Math.ceil(hours * 60);
+    
+    const PREP_TIME = 3; // Pharmacy packing time
+    const TRAFFIC_BUFFER = 2; // Buffer for assignment/traffic
+    const travelTime = Math.ceil(distanceKm * 4); // 4 mins per km
+    
+    const calcMins = PREP_TIME + travelTime + TRAFFIC_BUFFER;
+    return calcMins;
 };

@@ -236,7 +236,10 @@ export default function Complaints() {
                 data={complaints}
                 renderItem={renderTicket}
                 keyExtractor={item => item.id}
-                contentContainerStyle={[styles.listContent, complaints.length === 0 && { flex: 1, justifyContent: 'center' }]}
+                contentContainerStyle={[
+                    styles.listContent,
+                    complaints.length === 0 && { flexGrow: 1, justifyContent: 'center', paddingBottom: 0 }
+                ]}
                 ListEmptyComponent={
                     <View style={styles.emptyContainer}>
                         <Ionicons name="help-buoy-outline" size={60} color="#ccc" />
@@ -266,7 +269,7 @@ export default function Complaints() {
                 }}
             >
                 <KeyboardAvoidingView 
-                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                     style={styles.modalWrapper}
                 >
                     <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)', opacity: animValue }]}>
@@ -371,9 +374,9 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 4
     },
-    cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+    cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 },
     ticketSubject: { fontSize: 16, fontWeight: '700', color: '#1e293b', flex: 1, marginRight: 12 },
-    statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+    statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, flexShrink: 0 },
     statusText: { fontSize: 12, fontWeight: '700' },
     dateText: { fontSize: 12, color: '#94a3b8', marginBottom: 12 },
     
@@ -385,12 +388,12 @@ const styles = StyleSheet.create({
     replyTitle: { fontSize: 13, fontWeight: '700', color: Colors.light.primary, marginLeft: 6 },
     replyText: { fontSize: 14, color: '#166534', lineHeight: 20 },
 
-    emptyContainer: { alignItems: 'center', marginTop: 40 },
-    emptyText: { marginTop: 12, fontSize: 16, color: '#94a3b8' },
+    emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    emptyText: { marginTop: 12, fontSize: 16, color: '#94a3b8', textAlign: 'center' },
 
     fab: {
         position: 'absolute',
-        bottom: 24,
+        bottom: 48,
         right: 24,
         backgroundColor: Colors.light.primary,
         width: 56,

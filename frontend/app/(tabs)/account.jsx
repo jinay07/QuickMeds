@@ -152,10 +152,10 @@ export default function ProfileMain() {
   return (
     <SafeAreaView 
       edges={['top', 'left', 'right']} 
-      style={[styles.safeArea, Platform.OS === 'android' && { paddingTop: normalize(20) }]}
+      style={styles.safeArea}
     >
       {/* Name Field Section */}
-      <View style={[styles.header, Platform.OS === 'android' && styles.androidHeader]}>
+      <View style={styles.header}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", width: "100%" }}>
           <View>
             <Text style={styles.headerName}>{name || 'Name Field'}</Text>
@@ -298,8 +298,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff"
   },
   androidHeader: {
-    paddingTop: normalize(25),
-    marginTop: normalize(10)
   },
   headerName: {
     fontSize: normalize(18),

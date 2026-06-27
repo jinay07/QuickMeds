@@ -121,6 +121,24 @@ export default function NeedHelp() {
 
   const flatListRef = useRef<FlatList>(null);
 
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   useEffect(() => {
     navigation.setOptions({
       headerTitle: "Need Help",
@@ -270,7 +288,7 @@ export default function NeedHelp() {
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                 >
-                  <MaterialCommunityIcons name="robot-outline" size={46} color="#ffffff" />
+                  <MaterialCommunityIcons name="robot-outline" size={Platform.OS === 'android' ? 36 : 46} color="#ffffff" />
                 </LinearGradient>
                 <Text style={styles.welcomeHeading}>How can I help you?</Text>
                 <Text style={styles.welcomeSubheading}>
@@ -358,9 +376,10 @@ export default function NeedHelp() {
         <View style={[
           styles.inputBarContainer,
           {
+            marginBottom: Platform.OS === 'android' && keyboardHeight > 0 ? keyboardHeight + 8 : 0,
             paddingBottom: Platform.OS === "ios"
               ? insets.bottom + 10
-              : 12
+              : Math.max(insets.bottom, 12)
           }
         ]}>
           <View style={styles.inputRow}>
@@ -430,20 +449,22 @@ const styles = StyleSheet.create({
   welcomeContainer: { flex: 1, paddingHorizontal: 24, justifyContent: "center", alignItems: "center" },
   welcomeHeaderContainer: { alignItems: "center", marginBottom: 32 },
   logoGradient: {
-    width: 88, height: 88, borderRadius: 44,
+    width: Platform.OS === "android" ? 70 : 88, 
+    height: Platform.OS === "android" ? 70 : 88, 
+    borderRadius: Platform.OS === "android" ? 35 : 44,
     justifyContent: "center", alignItems: "center", marginBottom: 20,
     shadowColor: "#1D9C93", shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25, shadowRadius: 12, elevation: 6
   },
   welcomeHeading: {
-    fontSize: Platform.OS === "android" ? 24 : 26,
+    fontSize: Platform.OS === "android" ? 22 : 26,
     fontWeight: "800",
     color: "#111827",
     marginBottom: 10,
     letterSpacing: -0.5
   },
   welcomeSubheading: {
-    fontSize: Platform.OS === "android" ? 14 : 15,
+    fontSize: Platform.OS === "android" ? 13 : 15,
     color: "#4b5563",
     textAlign: "center",
     paddingHorizontal: 15,
@@ -461,13 +482,13 @@ const styles = StyleSheet.create({
   },
   disclaimerTextWrapper: { flex: 1 },
   disclaimerHeading: {
-    fontSize: Platform.OS === "android" ? 14 : 15,
+    fontSize: Platform.OS === "android" ? 13 : 15,
     fontWeight: "700",
     color: "#115e59",
     marginBottom: 4
   },
   disclaimerText: {
-    fontSize: Platform.OS === "android" ? 12 : 13,
+    fontSize: Platform.OS === "android" ? 11 : 13,
     color: "#0f766e",
     lineHeight: 19
   },
@@ -477,11 +498,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#e5e7eb",
     borderRadius: 14,
-    paddingVertical: Platform.OS === "android" ? 11 : 14,
+    paddingVertical: Platform.OS === "android" ? 10 : 14,
     paddingHorizontal: 14,
     width: (SCREEN_WIDTH - 64) / 2,
     alignItems: "flex-start",
-    minHeight: 64,
+    minHeight: Platform.OS === "android" ? 56 : 64,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
@@ -490,7 +511,7 @@ const styles = StyleSheet.create({
   },
   chipIcon: { marginBottom: 8 },
   suggestionText: {
-    fontSize: Platform.OS === "android" ? 12 : 13,
+    fontSize: Platform.OS === "android" ? 11 : 13,
     fontWeight: "600",
     color: "#374151"
   },

@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity, Platform, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, ActivityIndicator, TouchableOpacity, Platform, Dimensions, Modal, TextInput } from 'react-native';
 import React, { useEffect, useState } from 'react';
 import MapView, { Marker } from 'react-native-maps';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
@@ -29,6 +29,11 @@ export default function OrderDetails() {
     );
     const [showTaxBreakdown, setShowTaxBreakdown] = useState(false);
     const [partnerInfo, setPartnerInfo] = useState<any>(null);
+    const [rating, setRating] = useState(0);
+    const [isSubmittingRating, setIsSubmittingRating] = useState(false);
+    const [reviewMessage, setReviewMessage] = useState('');
+    const [showReviewModal, setShowReviewModal] = useState(false);
+    const [tempRating, setTempRating] = useState(0);
 
     useEffect(() => {
         navigation.setOptions({
@@ -67,15 +72,10 @@ export default function OrderDetails() {
                 const totalDuration = Math.max(60000, estimatedDelivery - createdAt - earlyOffset);
                 const elapsed = now - createdAt;
 
-                let displayStatus = data.status;
-                if (data.status !== 'Delivered' && data.status !== 'Cancelled') {
-                    if (elapsed >= totalDuration) displayStatus = 'Delivered';
-                    else if (elapsed >= totalDuration * 0.60) displayStatus = 'Out for Delivery';
-                    else if (elapsed >= totalDuration * 0.35) displayStatus = 'Dispatched';
-                    else if (elapsed >= totalDuration * 0.20) displayStatus = 'Packed';
-                    else if (elapsed >= totalDuration * 0.05) displayStatus = 'Confirmed by Store';
-                    else displayStatus = 'Order Placed';
-                }
+                let displayStatus = data.status || 'Order Placed';
+                // Map delivery app statuses to customer app statuses
+                if (data.status === 'Assigned') displayStatus = 'Dispatched';
+                if (data.status === 'Picked Up') displayStatus = 'Out for Delivery';
 
                 // If any items are missing an imageUrl (older orders), fetch them dynamically
                 if (data.items) {
@@ -139,6 +139,10 @@ export default function OrderDetails() {
                         });
                     });
                 }
+                
+                if (data.deliveryRating && !rating) {
+                    setRating(data.deliveryRating);
+                }
 
             } else {
                 // Handle case where doc doesn't exist (deleted?)
@@ -151,49 +155,71 @@ export default function OrderDetails() {
         return () => unsub();
     }, [currentUser, orderId]);
 
-    // Effect 2: Simulate Progression (Check every 5s)
-    useEffect(() => {
-        if (!order || !currentUser || !orderId || order.status === 'Delivered' || order.status === 'Cancelled') return;
-
-        const checkAndUpdateStatus = async () => {
-            const now = Date.now();
-            const createdAt = new Date(order.createdAt).getTime();
-            const estimatedDelivery = order.estimatedDelivery?.toDate ? order.estimatedDelivery.toDate().getTime() :
-                (order.estimatedDelivery ? new Date(order.estimatedDelivery).getTime() : createdAt + 900000); // fallback 15m
-
-            const totalDuration = Math.max(60000, estimatedDelivery - createdAt);
-            const elapsed = now - createdAt;
-
-            let newStatus = order.status;
-
-            // Adjusted timing for more realistic progression:
-            // Order Placed -> Confirmed by Store: 5% (quick)
-            // Confirmed by Store -> Packed: 20% (medium)
-            // Packed -> Dispatched: 35% (a little less than medium)
-            // Dispatched -> Out for Delivery: 60% (a little less than medium)
-            // Out for Delivery -> Delivered: 100% (more time for actual delivery)
-            if (elapsed >= totalDuration) newStatus = 'Delivered';
-            else if (elapsed >= totalDuration * 0.60) newStatus = 'Out for Delivery';
-            else if (elapsed >= totalDuration * 0.35) newStatus = 'Dispatched';
-            else if (elapsed >= totalDuration * 0.20) newStatus = 'Packed';
-            else if (elapsed >= totalDuration * 0.05) newStatus = 'Confirmed by Store';
-
-            if (newStatus !== order.status) {
-                // UI simulation only. Real backend updates should happen via Cloud Functions/Admin panel.
-                // We don't call updateDoc here because users lack permission to modify global orders.
-                console.log(`Simulated order status update to ${newStatus}`);
-                setOrder({ ...order, status: newStatus });
-            }
-        };
-
-        const timer = setInterval(checkAndUpdateStatus, 5000);
-        return () => clearInterval(timer);
-    }, [order, currentUser, orderId]);
+    // Remove Time-based simulation - trust the database status
+    // The delivery partner app will update the status to 'Assigned', 'Picked Up', and 'Delivered'
+    // in real-time which is captured by the onSnapshot listener above.
 
     if (!order) return <View style={styles.center}><ActivityIndicator size="large" color={Colors.light.primary} /></View>;
 
     const currentStatusIndex = STATUSES.indexOf(order.status);
     const activeIndex = currentStatusIndex !== -1 ? currentStatusIndex : 0;
+
+    const openReviewModal = (star: number) => {
+        if (order.deliveryRating || isSubmittingRating) return;
+        setTempRating(star);
+        setShowReviewModal(true);
+    };
+
+    const handleRatePartner = async () => {
+        if (!order.deliveryPartnerId || !currentUser || isSubmittingRating || tempRating === 0) return;
+        setRating(tempRating);
+        setIsSubmittingRating(true);
+        setShowReviewModal(false);
+        const selectedRating = tempRating;
+
+        try {
+            const { doc, getDoc, updateDoc, collection, addDoc } = await import('firebase/firestore');
+            const partnerRef = doc(db, 'deliveryPartners', order.deliveryPartnerId);
+            const partnerSnap = await getDoc(partnerRef);
+            
+            if (partnerSnap.exists()) {
+                const pData = partnerSnap.data();
+                const currentAvg = pData.averageRating || 5;
+                const currentCount = pData.ratingCount || 0;
+                
+                const newCount = currentCount + 1;
+                const newAvg = ((currentAvg * currentCount) + selectedRating) / newCount;
+                
+                await updateDoc(partnerRef, {
+                    averageRating: newAvg,
+                    ratingCount: newCount
+                });
+
+                // Save review to subcollection
+                const reviewsRef = collection(db, 'deliveryPartners', order.deliveryPartnerId, 'reviews');
+                await addDoc(reviewsRef, {
+                    rating: selectedRating,
+                    message: reviewMessage,
+                    customerName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Customer',
+                    createdAt: Date.now(),
+                    orderId: order.id
+                });
+            }
+            
+            await updateDoc(doc(db, 'orders', order.id), {
+                deliveryRating: selectedRating,
+                deliveryReview: reviewMessage
+            });
+            
+            setOrder({...order, deliveryRating: selectedRating, deliveryReview: reviewMessage});
+        } catch (e) {
+            console.error('Error submitting rating:', e);
+        } finally {
+            setIsSubmittingRating(false);
+            setReviewMessage('');
+            setTempRating(0);
+        }
+    };
 
     return (
         <ScrollView style={styles.container}>
@@ -293,6 +319,30 @@ export default function OrderDetails() {
                         </TouchableOpacity>
                     </View>
                     
+                    {/* Rate Partner UI */}
+                    {order.status === 'Delivered' && (
+                        <View style={{ marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#eee', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#333', marginBottom: 8 }}>
+                                {order.deliveryRating ? 'You rated this delivery' : 'Rate your delivery partner'}
+                            </Text>
+                            <View style={{ flexDirection: 'row', gap: 10 }}>
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                    <TouchableOpacity 
+                                        key={star} 
+                                        disabled={!!order.deliveryRating || isSubmittingRating}
+                                        onPress={() => openReviewModal(star)}
+                                    >
+                                        <Ionicons 
+                                            name={star <= (order.deliveryRating || rating) ? "star" : "star-outline"} 
+                                            size={32} 
+                                            color="#FF9800" 
+                                        />
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </View>
+                    )}
+                    
                     {/* Live Tracking Map */}
                     {partnerInfo.location && (
                         <View style={styles.mapContainer}>
@@ -334,7 +384,7 @@ export default function OrderDetails() {
                             <Text style={styles.itemName}>{item.name}</Text>
                             <Text style={styles.itemMeta}>Qty: {item.quantity} • ₹{item.price}</Text>
                         </View>
-                        <Text style={styles.itemTotal}>₹{item.price * item.quantity}</Text>
+                        <Text style={[styles.itemTotal, { flexShrink: 0, marginLeft: 8 }]}>₹{item.price * item.quantity}</Text>
                     </View>
                 ))}
             </View>
@@ -407,6 +457,62 @@ export default function OrderDetails() {
             </View>
 
             <View style={{ height: 30 }} />
+
+            {/* Review Modal */}
+            <Modal
+                visible={showReviewModal}
+                transparent={true}
+                animationType="fade"
+                onRequestClose={() => setShowReviewModal(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <Text style={styles.modalTitle}>Leave a Review</Text>
+                        <Text style={styles.modalSubtitle}>How was your delivery experience?</Text>
+                        
+                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
+                            {[1, 2, 3, 4, 5].map((star) => (
+                                <Ionicons 
+                                    key={star}
+                                    name={star <= tempRating ? "star" : "star-outline"} 
+                                    size={36} 
+                                    color="#FF9800" 
+                                    onPress={() => setTempRating(star)}
+                                />
+                            ))}
+                        </View>
+
+                        <TextInput
+                            style={styles.reviewInput}
+                            placeholder="Optional: Tell us what went well..."
+                            placeholderTextColor="#999"
+                            multiline
+                            numberOfLines={4}
+                            value={reviewMessage}
+                            onChangeText={setReviewMessage}
+                        />
+
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity 
+                                style={styles.modalBtnCancel} 
+                                onPress={() => {
+                                    setShowReviewModal(false);
+                                    setTempRating(0);
+                                    setReviewMessage('');
+                                }}
+                            >
+                                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                                style={styles.modalBtnConfirm} 
+                                onPress={handleRatePartner}
+                            >
+                                <Text style={styles.modalBtnConfirmText}>Submit</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
         </ScrollView>
     );
 }
@@ -581,8 +687,11 @@ const styles = StyleSheet.create({
     },
     markerContainer: {
         backgroundColor: '#fff',
-        padding: 4,
-        borderRadius: 20,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        justifyContent: 'center',
+        alignItems: 'center',
         borderWidth: 2,
         borderColor: Colors.light.primary,
         shadowColor: '#000',
@@ -694,5 +803,71 @@ const styles = StyleSheet.create({
     taxValue: {
         fontSize: 12,
         color: '#666'
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+    },
+    modalContent: {
+        backgroundColor: 'white',
+        borderRadius: 16,
+        padding: 24,
+        width: '100%',
+        alignItems: 'center',
+    },
+    modalTitle: {
+        fontSize: 20,
+        fontWeight: 'bold',
+        color: '#333',
+        marginBottom: 8,
+    },
+    modalSubtitle: {
+        fontSize: 14,
+        color: '#666',
+        textAlign: 'center',
+        marginBottom: 20,
+    },
+    reviewInput: {
+        backgroundColor: '#F5F5F5',
+        borderRadius: 12,
+        padding: 16,
+        width: '100%',
+        height: 100,
+        textAlignVertical: 'top',
+        marginBottom: 24,
+        fontSize: 14,
+    },
+    modalActions: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        width: '100%',
+        gap: 12,
+    },
+    modalBtnCancel: {
+        flex: 1,
+        paddingVertical: 14,
+        borderRadius: 8,
+        backgroundColor: '#F5F5F5',
+        alignItems: 'center',
+    },
+    modalBtnCancelText: {
+        color: '#333',
+        fontWeight: 'bold',
+        fontSize: 16,
+    },
+    modalBtnConfirm: {
+        flex: 1,
+        paddingVertical: 14,
+        borderRadius: 8,
+        backgroundColor: Colors.light.primary,
+        alignItems: 'center',
+    },
+    modalBtnConfirmText: {
+        color: 'white',
+        fontWeight: 'bold',
+        fontSize: 16,
     }
 });

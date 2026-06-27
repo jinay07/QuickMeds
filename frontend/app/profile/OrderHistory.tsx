@@ -55,6 +55,7 @@ export default function Orders() {
     const [orders, setOrders] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [tick, setTick] = useState(0);
 
     const router = useRouter();
     const navigation = useNavigation();
@@ -69,9 +70,13 @@ export default function Orders() {
             headerTitleStyle: { color: Colors.light.primary, fontWeight: '600', fontSize: 18 },
             headerLeft: () => <BackButton customStyle={{ marginLeft: 0 }} />,
         });
+        
+        // Force a re-render every minute to update countdown timers
+        const interval = setInterval(() => {
+            setTick(prev => prev + 1);
+        }, 60000);
+        return () => clearInterval(interval);
     }, []);
-
-
 
     const fetchOrders = () => {
         if (!currentUser) return;
@@ -89,9 +94,10 @@ export default function Orders() {
                 const estimatedDelivery = data.estimatedDelivery?.toDate ? data.estimatedDelivery.toDate().getTime() :
                     (data.estimatedDelivery ? new Date(data.estimatedDelivery).getTime() : null);
 
-                // Calculate status for display
-                const computedStatus = getStatusForTime(createdAt, estimatedDelivery, d.id);
-                const displayStatus = (data.status === 'Delivered' || data.status === 'Cancelled') ? data.status : computedStatus;
+                let displayStatus = data.status || 'Order Placed';
+                // Map delivery app statuses to customer app statuses
+                if (data.status === 'Assigned') displayStatus = 'Dispatched';
+                if (data.status === 'Picked Up') displayStatus = 'Out for Delivery';
 
                 // Fetch dynamic pharmacy name for legacy orders
                 if (data.pharmacyId && (!data.pharmacyName || data.pharmacyName.includes('QuickMeds'))) {
@@ -202,21 +208,46 @@ export default function Orders() {
 
                 {/* Footer */}
                 <View style={styles.cardFooter}>
-                    <View>
-                        <Text style={styles.dateText}>
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                        <Text style={styles.dateText} numberOfLines={2}>
                             {new Date(item.createdAt).toLocaleDateString()} at {formatTime(new Date(item.createdAt))}
                         </Text>
-                        {item.estimatedDelivery && (
-                            <Text style={[styles.etaText, item.status === 'Delivered' && { color: '#059669', fontWeight: 'bold' }]}>
-                                {item.status === 'Delivered' ? (
-                                    'Reached On Time! 🎉'
-                                ) : (
-                                    `ETA: ${item.deliveryWindow?.formatted ? item.deliveryWindow.formatted : formatTime(new Date(item.estimatedDelivery))}`
-                                )}
-                            </Text>
-                        )}
+                        {item.estimatedDelivery && (() => {
+                            if (item.status === 'Delivered') {
+                                return <Text style={[styles.etaText, { color: '#059669', fontWeight: 'bold' }]} numberOfLines={2}>Reached On Time! 🎉</Text>;
+                            }
+                            if (item.status === 'Cancelled') {
+                                return null;
+                            }
+                            
+                            const now = Date.now();
+                            let remainingMins = Math.ceil((item.estimatedDelivery - now) / 60000);
+                            let displayEta = `${remainingMins} mins away`;
+                            
+                            if (item.deliveryWindow && item.deliveryWindow.formatted) {
+                                const timeRangeOnly = item.deliveryWindow.formatted.split('(')[0].trim();
+                                const originalMinsMatch = item.deliveryWindow.formatted.match(/\((\d+)\s*mins\)/i);
+                                const originalMins = originalMinsMatch ? parseInt(originalMinsMatch[1]) : 0;
+                                const totalDuration = item.estimatedDelivery - item.createdAt;
+                                const timePassed = Math.max(0, now - item.createdAt);
+                                const fractionRemaining = Math.max(0, 1 - (timePassed / totalDuration));
+                                const currentMins = originalMinsMatch ? Math.ceil(originalMins * fractionRemaining) : remainingMins;
+                                
+                                if (currentMins <= 0) displayEta = 'Arriving now';
+                                else displayEta = `${timeRangeOnly} (${currentMins} mins)`;
+                            } else {
+                                if (remainingMins <= 0) displayEta = 'Arriving now';
+                                else if (remainingMins === 1) displayEta = '1 min away';
+                            }
+                            
+                            return (
+                                <Text style={styles.etaText} numberOfLines={2}>
+                                    ETA: {displayEta}
+                                </Text>
+                            );
+                        })()}
                     </View>
-                    <Text style={styles.amountText}>₹{item.totalAmount?.toFixed(2)}</Text>
+                    <Text style={[styles.amountText, { flexShrink: 0 }]}>₹{item.totalAmount?.toFixed(2)}</Text>
                 </View>
 
                 {/* Progress Bar (Visual Only) */}
@@ -237,7 +268,10 @@ export default function Orders() {
                 data={orders}
                 renderItem={renderOrderItem}
                 keyExtractor={item => item.id}
-                contentContainerStyle={[styles.listContent, orders.length === 0 && { flex: 1, justifyContent: 'center' }]}
+                contentContainerStyle={[
+                    styles.listContent, 
+                    orders.length === 0 && { flexGrow: 1, justifyContent: 'center', paddingBottom: 0 }
+                ]}
                 refreshing={refreshing}
                 onRefresh={handleRefresh}
                 ListEmptyComponent={
@@ -299,7 +333,8 @@ const styles = StyleSheet.create({
         backgroundColor: '#f0fdf4',
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 6
+        borderRadius: 6,
+        flexShrink: 0
     },
     statusText: {
         fontSize: 12,
@@ -356,13 +391,13 @@ const styles = StyleSheet.create({
     emptyContainer: {
         flex: 1,
         justifyContent: 'center',
-        alignItems: 'center',
-        marginTop: 0 // Remove top margin as we center vertically
+        alignItems: 'center'
     },
     emptyText: {
         marginTop: 10,
         fontSize: 16,
-        color: '#888'
+        color: '#888',
+        textAlign: 'center'
     },
     shopBtn: {
         marginTop: 15,
@@ -373,6 +408,7 @@ const styles = StyleSheet.create({
     },
     shopBtnText: {
         color: '#fff',
-        fontWeight: '600'
+        fontWeight: '600',
+        textAlign: 'center'
     }
 });
