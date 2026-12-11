@@ -1,31 +1,58 @@
+import json
 import os
 import firebase_admin
 from firebase_admin import credentials, firestore, storage
-from config import FIREBASE_KEY_PATH
+from config import (
+    FIREBASE_CREDENTIALS_PATH,
+    FIREBASE_SERVICE_ACCOUNT_JSON,
+    FIREBASE_STORAGE_BUCKET,
+    FIREBASE_UPLOAD_BUCKET,
+)
 from datetime import datetime, date, timedelta
 
 _db = None
 _firebase_available = False
 
+
+def _load_firebase_credential():
+    """Loads Firebase Admin credentials from env JSON, file path, or ADC."""
+    raw_json = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON") or FIREBASE_SERVICE_ACCOUNT_JSON
+    if raw_json and raw_json.strip():
+        service_account_info = json.loads(raw_json)
+        return credentials.Certificate(service_account_info), "environment JSON"
+
+    cred_path = (
+        os.environ.get("FIREBASE_CREDENTIALS_PATH")
+        or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        or FIREBASE_CREDENTIALS_PATH
+    )
+    if cred_path:
+        if not os.path.exists(cred_path):
+            raise FileNotFoundError(f"Configured Firebase credentials file not found: {cred_path}")
+        return credentials.Certificate(cred_path), "credentials file"
+
+    return credentials.ApplicationDefault(), "Application Default Credentials"
+
+
 def _init_firebase():
     global _db, _firebase_available
     if _firebase_available:
         return
-    
-    if os.path.exists(FIREBASE_KEY_PATH):
-        try:
-            if not firebase_admin._apps:
-                cred = credentials.Certificate(FIREBASE_KEY_PATH)
-                firebase_admin.initialize_app(cred, {
-                    'storageBucket': 'quickmeds57.appspot.com'
-                })
-            _db = firestore.client()
-            _firebase_available = True
-            print("Firebase connected successfully.")
-        except Exception as e:
-            print(f"Firebase init failed: {e}. Falling back to CSV-only mode.")
-    else:
-        print("No firebase_key.json found. Running in CSV-only mode.")
+
+    try:
+        if not firebase_admin._apps:
+            cred, source = _load_firebase_credential()
+            # Validate ADC eagerly if using ApplicationDefault so missing local creds fall back cleanly
+            if source == "Application Default Credentials":
+                cred.get_credential()
+            firebase_admin.initialize_app(cred, {
+                'storageBucket': FIREBASE_STORAGE_BUCKET
+            })
+            print(f"Firebase connected successfully via {source}.")
+        _db = firestore.client()
+        _firebase_available = True
+    except Exception as e:
+        print(f"Firebase unavailable ({type(e).__name__}). Running in CSV-only mode.")
 
 _init_firebase()  # Called at module load — kept intentional for fast first-request response
 
@@ -45,7 +72,7 @@ def upload_prescription_to_storage(image_bytes: bytes, file_path: str, content_t
         
         # Get default bucket configured in firebase_admin initialization
         # Explicitly specify bucket name (matches Firebase project)
-        bucket = fb_storage.bucket('quickmeds57.firebasestorage.app')
+        bucket = fb_storage.bucket(FIREBASE_UPLOAD_BUCKET)
         blob = bucket.blob(file_path)
         token = uuid.uuid4().hex
         blob.metadata = {'firebaseStorageDownloadTokens': token}

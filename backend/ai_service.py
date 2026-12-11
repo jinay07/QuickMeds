@@ -5,15 +5,14 @@ import time
 import traceback
 from google import genai
 from google.genai import types
-from config import GEMINI_API_KEY
-
-api_key = os.environ.get("GEMINI_API_KEY")
+from config import get_gemini_api_key
 
 def ai_fallback_correction(top_candidates: list[str]) -> str:
     """
     Sends the top OCR candidates to Gemini for fallback correction using direct REST API.
     Only returns the corrected string.
     """
+    api_key = get_gemini_api_key()
     if not api_key:
         print("[AI] Gemini API Key not found in environment.")
         return ""
@@ -41,14 +40,17 @@ CRITICAL RULES FOR EXTRACTION:
 Possible medicine/product names:
 {candidates_text}"""
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key={api_key}"
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}]
     }
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
 
     try:
-        resp = requests.post(url, json=payload, headers=headers)
+        resp = requests.post(url, json=payload, headers=headers, timeout=30)
         if resp.status_code == 200:
             data = resp.json()
             corrected = data["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -135,7 +137,7 @@ def get_chat_response(user_message: str, history: list, user_context: dict, rout
     """
     try:
         # Obtain key from config
-        key = GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
+        key = get_gemini_api_key()
         if not key:
             print("[AI Support] GEMINI_API_KEY not found.")
             return "I'm having trouble connecting right now. Please try again in a moment."

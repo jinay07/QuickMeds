@@ -7,24 +7,46 @@ frontend/.metro-health-check*
 frontend/npm-debug.*
 frontend/yarn-debug.*
 frontend/yarn-error.*
-frontend/.env*.local
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 frontend/*.tsbuildinfo
 frontend/expo-env.d.ts
 
 # Backend Ignores
 backend/__pycache__/
+**/__pycache__/
+*.pyc
 backend/.env
+backend/.env.*
+!backend/.env.example
 backend/outputs/
 backend/easyocr_models/
+backend/static/prescriptions/
+
+# Credentials, Service Accounts, and Private Keys
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+backend/firebase/*.json
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+*medicines_ocr_key*.json
+client_secret*.json
+oauth_credentials*.json
 
 # Root/Global Ignores
 .DS_Store
 .vscode/
 install.log
 *.orig.*
-*.jks
-*.p8
-*.p12
-*.key
 *.mobileprovision
-*.pem

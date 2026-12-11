@@ -14,6 +14,19 @@ import base64
 import json
 import time
 import requests
+from config import get_gemini_api_key
+
+GEMINI_GENERATE_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/models/"
+    "gemini-3.5-flash:generateContent"
+)
+
+
+def _gemini_headers(api_key: str) -> dict[str, str]:
+    return {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
 
 
 def gemini_extract_text(image_bytes: bytes) -> dict:
@@ -26,7 +39,7 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
             "results": [{"text": str, "confidence": float, "bbox": list}]
         }
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
+    api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY environment variable not set")
 
@@ -63,10 +76,6 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
         'Example for prescription: ["Tab Augmentin 625", "BD x 5 days", "Tab Crocin 500", "SOS"]'
     )
 
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-3.5-flash:generateContent?key={api_key}"
-    )
     payload = {
         "contents": [{
             "parts": [
@@ -89,9 +98,9 @@ def gemini_extract_text(image_bytes: bytes) -> dict:
     resp = None
     for attempt in range(3):
         resp = requests.post(
-            url,
+            GEMINI_GENERATE_URL,
             json=payload,
-            headers={"Content-Type": "application/json"},
+            headers=_gemini_headers(api_key),
             timeout=30
         )
         if resp.status_code == 429:
@@ -155,7 +164,7 @@ def gemini_verify_prescription(image_bytes: bytes, cart_medicines: str) -> dict:
     Verifies if an image is a medical prescription and cross-checks with cart medicines.
     Returns JSON dictionary.
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
+    api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY environment variable not set")
 
@@ -190,10 +199,6 @@ RETURN STRICTLY A JSON OBJECT with the following keys:
 }}
 NO MARKDOWN. PURE JSON ONLY."""
 
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-3.5-flash:generateContent?key={api_key}"
-    )
     payload = {
         "contents": [{
             "parts": [
@@ -215,7 +220,12 @@ NO MARKDOWN. PURE JSON ONLY."""
     try:
         for attempt in range(3):
             try:
-                resp = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=60)
+                resp = requests.post(
+                    GEMINI_GENERATE_URL,
+                    json=payload,
+                    headers=_gemini_headers(api_key),
+                    timeout=60,
+                )
                 if resp.status_code == 429:
                     time.sleep((attempt + 1) * 3)
                     continue
